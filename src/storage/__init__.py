@@ -1,4 +1,4 @@
-"""Storage modules for Telegram Assistant."""
+"""Storage modules for PigeonAI."""
 
 from src.storage.credentials import CredentialManager
 from src.storage.database import Database

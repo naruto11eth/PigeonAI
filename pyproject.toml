@@ -55,7 +55,7 @@ training = [
 ]
 
 [project.scripts]
-telegram-assistant = "src.main:main"
+pigeonai = "src.main:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src"]

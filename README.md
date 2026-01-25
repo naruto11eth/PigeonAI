@@ -60,7 +60,7 @@ ollama pull llama3.1:8b
 python -m src.main
 
 # Or use the command
-telegram-assistant
+pigeonai
 ```
 
 The first run will guide you through:

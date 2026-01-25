@@ -1,4 +1,4 @@
-"""UI components for Telegram Assistant."""
+"""UI components for PigeonAI."""
 
 from src.ui.dashboard import Dashboard
 

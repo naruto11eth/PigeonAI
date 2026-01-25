@@ -1,4 +1,4 @@
-"""Configuration management for Telegram Assistant."""
+"""Configuration management for PigeonAI."""
 
 from src.config.settings import Settings, get_settings
 

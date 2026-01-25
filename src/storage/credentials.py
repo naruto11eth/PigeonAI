@@ -3,7 +3,7 @@
 import keyring
 from typing import Optional
 
-SERVICE_NAME = "telegram-assistant"
+SERVICE_NAME = "pigeonai"
 
 
 class CredentialManager:

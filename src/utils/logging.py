@@ -1,4 +1,4 @@
-"""Logging configuration for Telegram Assistant."""
+"""Logging configuration for PigeonAI."""
 
 import logging
 import sys
@@ -19,7 +19,7 @@ def setup_logging(
     Returns:
         Configured logger
     """
-    logger = logging.getLogger("telegram_assistant")
+    logger = logging.getLogger("pigeonai")
     logger.setLevel(getattr(logging, level.upper(), logging.INFO))
 
     # Console handler
@@ -46,7 +46,7 @@ def setup_logging(
     return logger
 
 
-def get_logger(name: str = "telegram_assistant") -> logging.Logger:
+def get_logger(name: str = "pigeonai") -> logging.Logger:
     """Get a logger instance.
 
     Args:

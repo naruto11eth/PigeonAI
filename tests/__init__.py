@@ -1,1 +1,1 @@
-"""Tests for Telegram Assistant."""
+"""Tests for PigeonAI."""
