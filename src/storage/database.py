@@ -1,5 +1,6 @@
 """SQLite database for storing messages and contacts with encryption."""
 
+import asyncio
 import json
 from datetime import datetime
 from pathlib import Path
@@ -27,6 +28,7 @@ class Database:
         self.db_path = db_path
         self.encryption = encryption_manager
         self._connection: Optional[aiosqlite.Connection] = None
+        self._lock = asyncio.Lock()  # Prevent concurrent transaction issues
 
     async def connect(self) -> None:
         """Connect to database and create tables if needed."""
@@ -47,6 +49,11 @@ class Database:
         if not self._connection:
             raise RuntimeError("Database not connected. Call connect() first.")
         return self._connection
+
+    async def _commit(self) -> None:
+        """Commit with lock to prevent concurrent transaction issues."""
+        async with self._lock:
+            await self.conn.commit()
 
     async def _create_tables(self) -> None:
         """Create database tables."""
@@ -193,7 +200,7 @@ class Database:
             CREATE INDEX IF NOT EXISTS idx_suggested_status ON suggested_replies(status);
             CREATE INDEX IF NOT EXISTS idx_folders_monitored ON telegram_folders(is_monitored);
         """)
-        await self.conn.commit()
+        await self._commit()
 
     def _encrypt(self, text: str) -> str:
         """Encrypt text if encryption is enabled."""
@@ -235,7 +242,7 @@ class Database:
             (telegram_id, name, username, is_group, is_channel, datetime.utcnow().isoformat()),
         )
         row = await cursor.fetchone()
-        await self.conn.commit()
+        await self._commit()
         return row["id"]
 
     async def get_contact(self, telegram_id: str) -> Optional[dict]:
@@ -292,7 +299,7 @@ class Database:
             f"UPDATE contacts SET {', '.join(updates)} WHERE telegram_id = ?",
             params,
         )
-        await self.conn.commit()
+        await self._commit()
 
     async def get_all_contacts(self) -> list[dict]:
         """Get all contacts."""
@@ -347,7 +354,7 @@ class Database:
             (sent_at.isoformat(), contact_id),
         )
 
-        await self.conn.commit()
+        await self._commit()
         return row["id"] if row else 0
 
     async def get_messages(
@@ -447,7 +454,7 @@ class Database:
             """,
             (cutoff, days),
         )
-        await self.conn.commit()
+        await self._commit()
         return cursor.rowcount
 
     # Reply operations
@@ -470,7 +477,7 @@ class Database:
             (message_id, encrypted_draft, confidence, status),
         )
         row = await cursor.fetchone()
-        await self.conn.commit()
+        await self._commit()
         return row["id"]
 
     async def update_reply_status(
@@ -490,7 +497,7 @@ class Database:
                 "UPDATE replies SET status = ? WHERE id = ?",
                 (status, reply_id),
             )
-        await self.conn.commit()
+        await self._commit()
 
     async def get_pending_replies(self) -> list[dict]:
         """Get all pending (draft) replies."""
@@ -541,7 +548,7 @@ class Database:
                 datetime.utcnow().isoformat(),
             ),
         )
-        await self.conn.commit()
+        await self._commit()
 
     async def get_style_profile(self) -> Optional[dict]:
         """Get saved style profile."""
@@ -584,7 +591,7 @@ class Database:
             (sync_type, folder_id, datetime.utcnow().isoformat()),
         )
         row = await cursor.fetchone()
-        await self.conn.commit()
+        await self._commit()
         return row["id"]
 
     async def complete_sync(
@@ -603,7 +610,7 @@ class Database:
             """,
             (chats_synced, messages_synced, datetime.utcnow().isoformat(), status, sync_id),
         )
-        await self.conn.commit()
+        await self._commit()
 
     async def get_sync_history(self, limit: int = 30) -> list[dict]:
         """Get recent sync history."""
@@ -654,7 +661,7 @@ class Database:
             (contact_id, event_type, encrypted_draft, encrypted_final, edit_distance),
         )
         row = await cursor.fetchone()
-        await self.conn.commit()
+        await self._commit()
 
         # Update interaction patterns
         await self._update_interaction_patterns_for_feedback(contact_id, event_type)
@@ -707,7 +714,7 @@ class Database:
             """,
             (contact_id, datetime.utcnow().isoformat()),
         )
-        await self.conn.commit()
+        await self._commit()
 
     async def get_feedback_stats(self, contact_id: Optional[int] = None) -> dict:
         """Get feedback statistics."""
@@ -779,7 +786,7 @@ class Database:
             """,
             (contact_id,),
         )
-        await self.conn.commit()
+        await self._commit()
 
     async def get_interaction_patterns(self, contact_id: int) -> Optional[dict]:
         """Get interaction patterns for a contact."""
@@ -830,7 +837,7 @@ class Database:
             (folder_id, title, is_monitored, datetime.utcnow().isoformat()),
         )
         row = await cursor.fetchone()
-        await self.conn.commit()
+        await self._commit()
         return row["id"]
 
     async def set_folder_monitored(self, folder_id: int, monitored: bool) -> None:
@@ -843,7 +850,7 @@ class Database:
             """,
             (monitored, datetime.utcnow().isoformat(), folder_id),
         )
-        await self.conn.commit()
+        await self._commit()
 
     async def get_all_folders(self) -> list[dict]:
         """Get all Telegram folders."""
@@ -894,7 +901,7 @@ class Database:
             (message_id, contact_id, encrypted_draft, confidence),
         )
         row = await cursor.fetchone()
-        await self.conn.commit()
+        await self._commit()
         return row["id"]
 
     async def get_pending_suggestions(self) -> list[dict]:
@@ -934,7 +941,7 @@ class Database:
             """,
             (status, datetime.utcnow().isoformat(), suggestion_id),
         )
-        await self.conn.commit()
+        await self._commit()
 
     async def get_suggestion_by_id(self, suggestion_id: int) -> Optional[dict]:
         """Get suggestion by ID."""
@@ -978,7 +985,7 @@ class Database:
             (action_type, contact_id, suggestion_id, details, success),
         )
         row = await cursor.fetchone()
-        await self.conn.commit()
+        await self._commit()
         return row["id"]
 
     async def get_autonomous_logs(self, limit: int = 50) -> list[dict]:
