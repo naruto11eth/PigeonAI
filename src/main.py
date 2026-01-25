@@ -1,4 +1,4 @@
-"""Main entry point for Telegram AI Assistant."""
+"""Main entry point for PigeonAI."""
 
 import asyncio
 import sys
@@ -841,7 +841,7 @@ async def async_main() -> None:
 @click.option("--sync", is_flag=True, help="Sync messages and exit")
 @click.option("--listen", is_flag=True, help="Start listening for messages")
 def main(setup: bool, sync: bool, listen: bool) -> None:
-    """Telegram AI Assistant - Personal message manager with local LLM."""
+    """PigeonAI - Personal message manager with local LLM."""
     try:
         asyncio.run(async_main())
     except KeyboardInterrupt:

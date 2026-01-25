@@ -1,4 +1,4 @@
-# Telegram AI Assistant
+# PigeonAI
 
 A personal AI assistant that reads your Telegram messages, learns your texting style, generates replies in your voice, and prioritizes conversations.
 
@@ -24,7 +24,7 @@ A personal AI assistant that reads your Telegram messages, learns your texting s
 
 ```bash
 # Clone the repository
-cd telegram-assistant-compound
+cd PigeonAI
 
 # Create virtual environment
 python -m venv venv
@@ -147,7 +147,7 @@ When auto-reply is enabled:
 ## Project Structure
 
 ```
-telegram-assistant-compound/
+PigeonAI/
 ├── src/
 │   ├── main.py              # Entry point
 │   ├── config/              # Configuration

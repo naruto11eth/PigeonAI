@@ -30,9 +30,9 @@ If you need to install Python:
 ```bash
 cd ~/Desktop/web3_projects
 # If you don't have the repo yet:
-# git clone <repo-url> telegram-assistant-compound
+# git clone <repo-url> PigeonAI
 
-cd telegram-assistant-compound
+cd PigeonAI
 ```
 
 ### Create Virtual Environment
@@ -334,7 +334,7 @@ OLLAMA_MODEL=llama3.2:3b
 ## Directory Structure After Setup
 
 ```
-telegram-assistant-compound/
+PigeonAI/
 ├── .env                    # Your configuration
 ├── venv/                   # Python virtual environment
 ├── data/

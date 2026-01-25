@@ -1,6 +1,6 @@
 # How It Works
 
-A step-by-step explanation of how the Telegram AI Assistant processes messages.
+A step-by-step explanation of how the PigeonAI processes messages.
 
 ## The Big Picture
 

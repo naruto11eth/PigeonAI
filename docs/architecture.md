@@ -2,7 +2,7 @@
 
 ## System Overview
 
-The Telegram AI Assistant is built with a modular architecture that separates concerns into distinct layers:
+The PigeonAI is built with a modular architecture that separates concerns into distinct layers:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐

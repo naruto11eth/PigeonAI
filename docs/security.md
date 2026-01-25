@@ -4,7 +4,7 @@ How your data is protected and security best practices.
 
 ## Security Overview
 
-The Telegram AI Assistant is designed with privacy and security as core principles:
+The PigeonAI is designed with privacy and security as core principles:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐

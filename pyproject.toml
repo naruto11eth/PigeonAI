@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "telegram-assistant"
+name = "pigeonai"
 version = "0.1.0"
 description = "Personal AI assistant for Telegram with local LLM support"
 readme = "README.md"

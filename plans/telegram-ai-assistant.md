@@ -1,4 +1,4 @@
-# Telegram AI Assistant - Personal Message Manager
+# PigeonAI - Personal Message Manager
 
 > **Plan Created:** January 2025
 > **Status:** Ready for Review
@@ -731,7 +731,7 @@ trl                        # For SFTTrainer
 ## Project Structure (Final)
 
 ```
-telegram-assistant-compound/
+PigeonAI/
 ├── plans/
 │   └── telegram-ai-assistant.md    # This file
 ├── src/
@@ -785,7 +785,7 @@ telegram-assistant-compound/
 ## References & Research
 
 ### Internal References
-- Project directory: `/Users/naruto/Desktop/web3_projects/telegram-assistant-compound`
+- Project directory: `/Users/naruto/Desktop/web3_projects/PigeonAI`
 
 ### External References
 

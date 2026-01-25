@@ -5,7 +5,7 @@ A guide to the key files in the codebase and their responsibilities.
 ## Project Structure
 
 ```
-telegram-assistant-compound/
+PigeonAI/
 ├── src/
 │   ├── __init__.py
 │   ├── main.py                    # Entry point

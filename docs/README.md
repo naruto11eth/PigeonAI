@@ -1,6 +1,6 @@
-# Telegram AI Assistant - Documentation
+# PigeonAI - Documentation
 
-Welcome to the documentation for the Telegram AI Assistant, a personal message manager powered by local LLMs.
+Welcome to the documentation for the PigeonAI, a personal message manager powered by local LLMs.
 
 ## Documentation Index
 

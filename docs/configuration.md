@@ -232,7 +232,7 @@ WHERE telegram_id = '123456789';
 ## Directory Structure
 
 ```
-telegram-assistant-compound/
+PigeonAI/
 ├── .env                    # Your configuration (gitignored)
 ├── .env.example            # Template for .env
 ├── data/                   # Created at runtime
