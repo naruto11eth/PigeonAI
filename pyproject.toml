@@ -44,6 +44,10 @@ dev = [
     "ruff>=0.1.0",
     "mypy>=1.8.0",
 ]
+voice = [
+    "mlx-whisper>=0.1.0",
+    "pyaudio>=0.2.14",
+]
 training = [
     "torch>=2.0.0",
     "transformers>=4.35.0",
