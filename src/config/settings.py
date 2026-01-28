@@ -62,6 +62,21 @@ class Settings(BaseSettings):
         default=10, description="Number of messages to include as context"
     )
 
+    # Onboarding
+    onboarding_completed: bool = Field(
+        default=False, description="Whether onboarding wizard has been completed"
+    )
+
+    # Voice settings
+    voice_enabled: bool = Field(default=True, description="Enable voice mode")
+    voice_push_to_talk: bool = Field(
+        default=True, description="Use push-to-talk (True) or continuous (False)"
+    )
+    voice_model: str = Field(
+        default="mlx-community/whisper-small-mlx",
+        description="Whisper model for voice transcription",
+    )
+
     @field_validator("confidence_threshold")
     @classmethod
     def validate_confidence(cls, v: float) -> float:
