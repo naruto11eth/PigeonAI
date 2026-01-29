@@ -1,0 +1,8 @@
+# Fine-tuning dependencies for Apple Silicon (MLX)
+mlx>=0.5.0
+mlx-lm>=0.4.0
+
+# For data preparation
+# (These are already in main requirements)
+# pydantic
+# aiosqlite

@@ -1,0 +1,13 @@
+# Training data (contains personal messages - DO NOT commit)
+data/*.json
+data/*.jsonl
+
+# Training outputs
+output/adapters/
+output/merged/
+output/ollama/
+output/*.gguf
+
+# Keep directory structure
+!data/.gitkeep
+!output/.gitkeep
