@@ -319,23 +319,30 @@ class MenuController:
         read_key()
 
     async def _approve_next_suggestion(self) -> None:
-        """Approve the next pending suggestion."""
-        suggestions = await self.handler.suggestion_service.get_pending_suggestions()
+        """Approve the next pending suggestion, then show next one."""
+        while True:
+            suggestions = await self.handler.suggestion_service.get_pending_suggestions()
 
-        if not suggestions:
+            if not suggestions:
+                self.dashboard.console.clear()
+                self.dashboard.console.print("[dim]No more pending suggestions[/dim]")
+                self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
+                read_key()
+                return
+
+            suggestion = suggestions[0]
+            remaining = len(suggestions) - 1
+
             self.dashboard.console.clear()
-            self.dashboard.console.print("[dim]No pending suggestions[/dim]")
-            self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
-            read_key()
-            return
+            action = self._suggestion_popup.show(suggestion.to_dict(), remaining)
 
-        suggestion = suggestions[0]
-        remaining = len(suggestions) - 1
+            if action == "m":
+                # Return to menu
+                return
 
-        self.dashboard.console.clear()
-        action = self._suggestion_popup.show(suggestion.to_dict(), remaining)
+            await self._handle_suggestion_action(suggestion, action)
 
-        await self._handle_suggestion_action(suggestion, action)
+            # After action, loop continues to show next suggestion
 
     async def _handle_suggestion_action(self, suggestion, action: str) -> None:
         """Handle a suggestion action."""
