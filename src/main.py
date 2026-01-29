@@ -346,33 +346,43 @@ class MenuController:
 
     async def _handle_suggestion_action(self, suggestion, action: str) -> None:
         """Handle a suggestion action."""
-        if action == "a":
-            # Approve
-            await self.handler.suggestion_service.approve_suggestion(suggestion.id)
-            chat_id = int(suggestion.telegram_id)
-            await self.handler.telegram.send_message(chat_id, suggestion.draft_text)
-            await self.handler.suggestion_service.update_status(suggestion.id, "sent")
-            self.dashboard.log_info(f"Sent reply to {suggestion.contact_name}")
-
-        elif action == "e":
-            # Edit
-            self.dashboard.console.print("\n[cyan]Enter new text:[/cyan] ", end="")
-            new_text = self.dashboard.prompt_input("")
-            if new_text:
-                await self.handler.suggestion_service.edit_suggestion(suggestion.id, new_text)
+        try:
+            if action == "a":
+                # Approve
+                await self.handler.suggestion_service.approve_suggestion(suggestion.id)
                 chat_id = int(suggestion.telegram_id)
-                await self.handler.telegram.send_message(chat_id, new_text)
+                await self.handler.telegram.send_message(chat_id, suggestion.draft_text)
                 await self.handler.suggestion_service.update_status(suggestion.id, "sent")
-                self.dashboard.log_info(f"Sent edited reply to {suggestion.contact_name}")
+                self.dashboard.log_info(f"Sent reply to {suggestion.contact_name}")
 
-        elif action == "r":
-            # Reject
-            await self.handler.suggestion_service.reject_suggestion(suggestion.id)
-            self.dashboard.log_info(f"Rejected suggestion for {suggestion.contact_name}")
+            elif action == "e":
+                # Edit
+                self.dashboard.console.print("\n[cyan]Enter new text:[/cyan] ", end="")
+                new_text = self.dashboard.prompt_input("")
+                if new_text:
+                    await self.handler.suggestion_service.edit_suggestion(suggestion.id, new_text)
+                    chat_id = int(suggestion.telegram_id)
+                    await self.handler.telegram.send_message(chat_id, new_text)
+                    await self.handler.suggestion_service.update_status(suggestion.id, "sent")
+                    self.dashboard.log_info(f"Sent edited reply to {suggestion.contact_name}")
 
-        elif action == "i":
-            # Ignore - do nothing
-            pass
+            elif action == "r":
+                # Reject
+                await self.handler.suggestion_service.reject_suggestion(suggestion.id)
+                self.dashboard.log_info(f"Rejected suggestion for {suggestion.contact_name}")
+
+            elif action == "i":
+                # Ignore - do nothing
+                pass
+
+        except Exception as e:
+            error_msg = str(e)
+            if "Could not find the input entity" in error_msg:
+                self.dashboard.log_error(f"Can't send to {suggestion.contact_name} - chat not accessible")
+                # Mark as failed so it doesn't keep showing
+                await self.handler.suggestion_service.update_status(suggestion.id, "failed")
+            else:
+                self.dashboard.log_error(f"Error: {error_msg[:50]}")
 
         await asyncio.sleep(0.5)
 
