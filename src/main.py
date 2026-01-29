@@ -38,6 +38,31 @@ from src.config.autonomous_config import AutonomousConfig
 from src.services.autonomous_service import AutonomousService
 from src.ui.dashboard import Dashboard
 
+# New UI imports
+from src.ui.menu import (
+    Menu,
+    MenuConfig,
+    MenuItem,
+    SubMenu,
+    MainMenu,
+    build_suggestions_submenu,
+    build_dashboard_submenu,
+    build_contacts_submenu,
+    build_settings_submenu,
+    build_autonomous_submenu,
+)
+from src.ui.components import (
+    BoxDrawer,
+    SuggestionPopup,
+    SelectList,
+    SelectOption,
+    ConfirmDialog,
+    read_key,
+    KeyCode,
+)
+from src.ui.onboarding import OnboardingWizard, OnboardingResult
+from src.ui.voice import VoiceModeUI, VoiceConfig, VoiceMode
+
 
 # Load environment variables
 load_dotenv()
@@ -213,6 +238,746 @@ async def check_llm(dashboard: Dashboard, settings: Settings):
         return None
 
 
+class MenuController:
+    """Controller for the new interactive menu system."""
+
+    def __init__(
+        self,
+        dashboard: Dashboard,
+        handler: MessageHandler,
+        db: Database,
+        settings: Settings,
+        folder_manager: FolderManager,
+        stats_service: StatisticsService,
+        feedback_service: FeedbackService,
+        interaction_tracker: InteractionTracker,
+        continuous_learner: ContinuousLearner,
+        autonomous_service: AutonomousService,
+    ):
+        """Initialize menu controller."""
+        self.dashboard = dashboard
+        self.handler = handler
+        self.db = db
+        self.settings = settings
+        self.folder_manager = folder_manager
+        self.stats_service = stats_service
+        self.feedback_service = feedback_service
+        self.interaction_tracker = interaction_tracker
+        self.continuous_learner = continuous_learner
+        self.autonomous_service = autonomous_service
+
+        self._running = False
+        self._suggestion_popup = SuggestionPopup(dashboard.console)
+
+    def _get_suggestion_count(self) -> int:
+        """Get pending suggestion count (sync wrapper)."""
+        try:
+            loop = asyncio.get_event_loop()
+            if loop.is_running():
+                # Can't run async from sync in running loop, return cached
+                return getattr(self, "_cached_suggestion_count", 0)
+            return loop.run_until_complete(self._async_get_suggestion_count())
+        except Exception:
+            return 0
+
+    async def _async_get_suggestion_count(self) -> int:
+        """Get pending suggestion count."""
+        try:
+            suggestions = await self.handler.suggestion_service.get_pending_suggestions()
+            count = len(suggestions)
+            self._cached_suggestion_count = count
+            return count
+        except Exception:
+            return 0
+
+    # ============ Suggestion handlers ============
+
+    async def _handle_suggestions_menu(self) -> None:
+        """Handle suggestions submenu."""
+        handlers = {
+            "view_pending": self._view_pending_suggestions,
+            "approve_next": self._approve_next_suggestion,
+            "bulk_actions": self._bulk_suggestion_actions,
+        }
+
+        while True:
+            submenu = build_suggestions_submenu(self.dashboard.console, handlers)
+            result = await submenu.run()
+
+            if result is None:
+                break
+            elif result.action:
+                await result.action()
+
+    async def _view_pending_suggestions(self) -> None:
+        """View all pending suggestions."""
+        self.dashboard.console.clear()
+        suggestions = await self.handler.suggestion_service.get_pending_suggestions()
+        self.dashboard.print_suggestions([s.to_dict() for s in suggestions])
+
+        self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
+        read_key()
+
+    async def _approve_next_suggestion(self) -> None:
+        """Approve the next pending suggestion."""
+        suggestions = await self.handler.suggestion_service.get_pending_suggestions()
+
+        if not suggestions:
+            self.dashboard.console.clear()
+            self.dashboard.console.print("[dim]No pending suggestions[/dim]")
+            self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
+            read_key()
+            return
+
+        suggestion = suggestions[0]
+        remaining = len(suggestions) - 1
+
+        self.dashboard.console.clear()
+        action = self._suggestion_popup.show(suggestion.to_dict(), remaining)
+
+        await self._handle_suggestion_action(suggestion, action)
+
+    async def _handle_suggestion_action(self, suggestion, action: str) -> None:
+        """Handle a suggestion action."""
+        if action == "a":
+            # Approve
+            await self.handler.suggestion_service.approve_suggestion(suggestion.id)
+            chat_id = int(suggestion.telegram_id)
+            await self.handler.telegram.send_message(chat_id, suggestion.draft_text)
+            await self.handler.suggestion_service.update_status(suggestion.id, "sent")
+            self.dashboard.log_info(f"Sent reply to {suggestion.contact_name}")
+
+        elif action == "e":
+            # Edit
+            self.dashboard.console.print("\n[cyan]Enter new text:[/cyan] ", end="")
+            new_text = self.dashboard.prompt_input("")
+            if new_text:
+                await self.handler.suggestion_service.edit_suggestion(suggestion.id, new_text)
+                chat_id = int(suggestion.telegram_id)
+                await self.handler.telegram.send_message(chat_id, new_text)
+                await self.handler.suggestion_service.update_status(suggestion.id, "sent")
+                self.dashboard.log_info(f"Sent edited reply to {suggestion.contact_name}")
+
+        elif action == "r":
+            # Reject
+            await self.handler.suggestion_service.reject_suggestion(suggestion.id)
+            self.dashboard.log_info(f"Rejected suggestion for {suggestion.contact_name}")
+
+        elif action == "i":
+            # Ignore - do nothing
+            pass
+
+        await asyncio.sleep(0.5)
+
+    async def _bulk_suggestion_actions(self) -> None:
+        """Bulk suggestion actions."""
+        suggestions = await self.handler.suggestion_service.get_pending_suggestions()
+
+        if not suggestions:
+            self.dashboard.console.clear()
+            self.dashboard.console.print("[dim]No pending suggestions[/dim]")
+            self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
+            read_key()
+            return
+
+        self.dashboard.console.clear()
+        self.dashboard.console.print(f"\n[bold]Bulk Actions ({len(suggestions)} suggestions)[/bold]\n")
+        self.dashboard.console.print("[cyan][1][/cyan] Approve all high-confidence (>85%)")
+        self.dashboard.console.print("[cyan][2][/cyan] Reject all low-confidence (<70%)")
+        self.dashboard.console.print("[cyan][b][/cyan] Back\n")
+
+        key = read_key()
+
+        if key == "1":
+            count = 0
+            for s in suggestions:
+                if s.confidence >= 0.85:
+                    await self.handler.suggestion_service.approve_suggestion(s.id)
+                    chat_id = int(s.telegram_id)
+                    await self.handler.telegram.send_message(chat_id, s.draft_text)
+                    await self.handler.suggestion_service.update_status(s.id, "sent")
+                    count += 1
+            self.dashboard.log_info(f"Approved and sent {count} suggestions")
+
+        elif key == "2":
+            count = 0
+            for s in suggestions:
+                if s.confidence < 0.70:
+                    await self.handler.suggestion_service.reject_suggestion(s.id)
+                    count += 1
+            self.dashboard.log_info(f"Rejected {count} suggestions")
+
+        await asyncio.sleep(1)
+
+    # ============ Dashboard handlers ============
+
+    async def _handle_dashboard_menu(self) -> None:
+        """Handle dashboard submenu."""
+        handlers = {
+            "status": self._show_status,
+            "stats": self._show_stats,
+            "style": self._show_style,
+            "sync_history": self._show_sync_history,
+        }
+
+        while True:
+            submenu = build_dashboard_submenu(self.dashboard.console, handlers)
+            result = await submenu.run()
+
+            if result is None:
+                break
+            elif result.action:
+                await result.action()
+
+    async def _show_status(self) -> None:
+        """Show status overview."""
+        self.dashboard.console.clear()
+        connected = await self.handler.telegram.client.is_user_authorized()
+        llm_available = await self.handler.llm.is_available()
+        self.dashboard.print_status(
+            connected=connected,
+            llm_available=llm_available,
+            auto_reply=self.settings.auto_reply_enabled,
+        )
+        self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
+        read_key()
+
+    async def _show_stats(self) -> None:
+        """Show overview stats."""
+        self.dashboard.console.clear()
+        overview = await self.stats_service.get_overview_stats()
+        self.dashboard.print_overview_stats(overview)
+        self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
+        read_key()
+
+    async def _show_style(self) -> None:
+        """Show style profile."""
+        self.dashboard.console.clear()
+        style_stats = await self.stats_service.get_style_stats()
+        self.dashboard.print_style_stats(style_stats)
+        self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
+        read_key()
+
+    async def _show_sync_history(self) -> None:
+        """Show sync history."""
+        self.dashboard.console.clear()
+        sync_stats = await self.stats_service.get_sync_stats()
+        self.dashboard.print_sync_history(sync_stats.get("history", []))
+        self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
+        read_key()
+
+    # ============ Contacts handlers ============
+
+    async def _handle_contacts_menu(self) -> None:
+        """Handle contacts submenu."""
+        handlers = {
+            "list_contacts": self._list_contacts,
+            "manage_vips": self._manage_vips,
+            "mute_unmute": self._mute_unmute,
+            "folder_settings": self._folder_settings,
+        }
+
+        while True:
+            submenu = build_contacts_submenu(self.dashboard.console, handlers)
+            result = await submenu.run()
+
+            if result is None:
+                break
+            elif result.action:
+                await result.action()
+
+    async def _list_contacts(self) -> None:
+        """List all contacts."""
+        self.dashboard.console.clear()
+        contacts = await self.db.get_contacts_with_stats()
+        self.dashboard.print_contacts(contacts)
+        self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
+        read_key()
+
+    async def _manage_vips(self) -> None:
+        """Manage VIP contacts."""
+        self.dashboard.console.clear()
+        contacts = await self.db.get_contacts_with_stats()
+
+        if not contacts:
+            self.dashboard.console.print("[dim]No contacts found[/dim]")
+            self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
+            read_key()
+            return
+
+        # Build selection list
+        options = []
+        for c in contacts[:30]:
+            options.append(
+                SelectOption(
+                    label=c.get("name", "Unknown"),
+                    value=str(c.get("telegram_id")),
+                    description="",
+                    selected=c.get("category") == "vip",
+                )
+            )
+
+        selector = SelectList(
+            self.dashboard.console,
+            options,
+            multi_select=True,
+            title="Select VIP Contacts",
+        )
+
+        result = selector.run()
+
+        if result:
+            # Update VIP status
+            selected_ids = {opt.value for opt in result}
+            for c in contacts[:30]:
+                tid = str(c.get("telegram_id"))
+                if tid in selected_ids:
+                    await self.db.update_contact_settings(
+                        c["telegram_id"],
+                        importance_score=1.0,
+                        category="vip",
+                    )
+                elif c.get("category") == "vip":
+                    # Remove VIP status
+                    await self.db.update_contact_settings(
+                        c["telegram_id"],
+                        importance_score=0.5,
+                        category="normal",
+                    )
+
+            self.dashboard.log_info("VIP contacts updated")
+            await asyncio.sleep(1)
+
+    async def _mute_unmute(self) -> None:
+        """Mute/unmute contacts."""
+        self.dashboard.console.clear()
+        contacts = await self.db.get_contacts_with_stats()
+
+        if not contacts:
+            self.dashboard.console.print("[dim]No contacts found[/dim]")
+            self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
+            read_key()
+            return
+
+        # Build selection list - selected = muted
+        options = []
+        for c in contacts[:30]:
+            options.append(
+                SelectOption(
+                    label=c.get("name", "Unknown"),
+                    value=str(c.get("telegram_id")),
+                    description="",
+                    selected=c.get("category") == "muted",
+                )
+            )
+
+        selector = SelectList(
+            self.dashboard.console,
+            options,
+            multi_select=True,
+            title="Select contacts to MUTE",
+        )
+
+        result = selector.run()
+
+        if result is not None:
+            muted_ids = {opt.value for opt in result}
+            for c in contacts[:30]:
+                tid = str(c.get("telegram_id"))
+                if tid in muted_ids:
+                    await self.db.update_contact_settings(
+                        c["telegram_id"],
+                        auto_reply_enabled=False,
+                        category="muted",
+                    )
+                elif c.get("category") == "muted":
+                    # Unmute
+                    await self.db.update_contact_settings(
+                        c["telegram_id"],
+                        auto_reply_enabled=True,
+                        category="normal",
+                    )
+
+            self.dashboard.log_info("Mute settings updated")
+            await asyncio.sleep(1)
+
+    async def _folder_settings(self) -> None:
+        """Manage folder monitoring settings."""
+        self.dashboard.console.clear()
+        self.dashboard.log_info("Fetching folders...")
+
+        folders = await self.folder_manager.get_all_folders()
+        db_folders = await self.db.get_all_folders()
+
+        if not folders:
+            self.dashboard.console.print("[dim]No folders found[/dim]")
+            self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
+            read_key()
+            return
+
+        # Merge with DB info
+        for folder in folders:
+            db_folder = next(
+                (f for f in db_folders if f["folder_id"] == folder["folder_id"]),
+                None
+            )
+            folder["is_monitored"] = db_folder.get("is_monitored", False) if db_folder else False
+
+        # Build selection
+        options = []
+        for f in folders:
+            options.append(
+                SelectOption(
+                    label=f.get("title", "Unknown"),
+                    value=str(f.get("folder_id")),
+                    description=f"{f.get('chat_count', 0)} chats",
+                    selected=f.get("is_monitored", False),
+                )
+            )
+
+        selector = SelectList(
+            self.dashboard.console,
+            options,
+            multi_select=True,
+            title="Select folders to monitor",
+        )
+
+        result = selector.run()
+
+        if result is not None:
+            monitored_ids = {int(opt.value) for opt in result}
+            for f in folders:
+                fid = f.get("folder_id")
+                if fid in monitored_ids:
+                    await self.folder_manager.set_folder_monitored(fid, True)
+                else:
+                    await self.folder_manager.set_folder_monitored(fid, False)
+
+            self.dashboard.log_info("Folder settings updated")
+            await asyncio.sleep(1)
+
+    # ============ Settings handlers ============
+
+    async def _handle_settings_menu(self) -> None:
+        """Handle settings submenu."""
+        handlers = {
+            "toggle_auto": self._toggle_auto_reply,
+            "set_threshold": self._set_threshold,
+            "llm_config": self._llm_config,
+            "voice_settings": self._voice_settings,
+        }
+
+        while True:
+            current_settings = {
+                "auto_reply": self.settings.auto_reply_enabled,
+                "threshold": self.settings.confidence_threshold,
+            }
+            submenu = build_settings_submenu(
+                self.dashboard.console, handlers, current_settings
+            )
+            result = await submenu.run()
+
+            if result is None:
+                break
+            elif result.action:
+                await result.action()
+
+    async def _toggle_auto_reply(self) -> None:
+        """Toggle auto-reply setting."""
+        self.settings.auto_reply_enabled = not self.settings.auto_reply_enabled
+        status = "enabled" if self.settings.auto_reply_enabled else "disabled"
+        self.dashboard.log_info(f"Auto-reply {status}")
+        await asyncio.sleep(0.5)
+
+    async def _set_threshold(self) -> None:
+        """Set confidence threshold."""
+        self.dashboard.console.clear()
+
+        options = [
+            SelectOption(label="95%", value="0.95", description="Very conservative"),
+            SelectOption(label="85%", value="0.85", description="Recommended"),
+            SelectOption(label="75%", value="0.75", description="More aggressive"),
+            SelectOption(label="65%", value="0.65", description="Aggressive"),
+        ]
+
+        # Mark current
+        for opt in options:
+            if abs(float(opt.value) - self.settings.confidence_threshold) < 0.05:
+                opt.selected = True
+                break
+
+        selector = SelectList(
+            self.dashboard.console,
+            options,
+            multi_select=False,
+            title="Confidence Threshold",
+        )
+
+        result = selector.run()
+
+        if result:
+            self.settings.confidence_threshold = float(result[0].value)
+            self.dashboard.log_info(f"Threshold set to {self.settings.confidence_threshold:.0%}")
+            await asyncio.sleep(0.5)
+
+    async def _llm_config(self) -> None:
+        """Show LLM configuration."""
+        self.dashboard.console.clear()
+        self.dashboard.console.print("\n[bold]LLM Configuration[/bold]")
+        self.dashboard.console.print(f"Provider: {self.settings.llm_provider}")
+        if self.settings.llm_provider == "ollama":
+            self.dashboard.console.print(f"Model: {self.settings.ollama_model}")
+            self.dashboard.console.print(f"Host: {self.settings.ollama_host}")
+        else:
+            self.dashboard.console.print(f"Model: {self.settings.claude_model}")
+
+        available = await self.handler.llm.is_available()
+        status = "[green]Available[/green]" if available else "[red]Unavailable[/red]"
+        self.dashboard.console.print(f"Status: {status}")
+
+        self.dashboard.console.print("\n[dim]Configure in .env file[/dim]")
+        self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
+        read_key()
+
+    async def _voice_settings(self) -> None:
+        """Voice settings."""
+        self.dashboard.console.clear()
+        self.dashboard.console.print("\n[bold]Voice Settings[/bold]")
+
+        mode = "Push-to-Talk" if self.settings.voice_push_to_talk else "Continuous"
+        self.dashboard.console.print(f"Mode: {mode}")
+        self.dashboard.console.print(f"Model: {self.settings.voice_model}")
+
+        self.dashboard.console.print("\n[cyan][1][/cyan] Toggle mode")
+        self.dashboard.console.print("[cyan][b][/cyan] Back\n")
+
+        key = read_key()
+
+        if key == "1":
+            self.settings.voice_push_to_talk = not self.settings.voice_push_to_talk
+            new_mode = "Push-to-Talk" if self.settings.voice_push_to_talk else "Continuous"
+            self.dashboard.log_info(f"Voice mode set to {new_mode}")
+            await asyncio.sleep(0.5)
+
+    # ============ Voice mode ============
+
+    async def _handle_voice_mode(self) -> None:
+        """Handle voice mode."""
+        config = VoiceConfig(
+            mode=VoiceMode.PUSH_TO_TALK if self.settings.voice_push_to_talk else VoiceMode.CONTINUOUS,
+            model=self.settings.voice_model,
+        )
+
+        voice_ui = VoiceModeUI(self.dashboard.console, config)
+        result = await voice_ui.run()
+
+        if result:
+            # Handle voice command
+            from src.ui.voice import VoiceCommand
+
+            if result.command == VoiceCommand.APPROVE:
+                await self._approve_next_suggestion()
+            elif result.command == VoiceCommand.MENU:
+                pass  # Return to menu
+            elif result.command == VoiceCommand.CUSTOM and result.text:
+                self.dashboard.console.print(f"\n[dim]Transcribed: {result.text}[/dim]")
+                self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
+                read_key()
+
+    # ============ Autonomous handlers ============
+
+    async def _handle_autonomous_menu(self) -> None:
+        """Handle autonomous mode submenu."""
+        handlers = {
+            "toggle_autonomous": self._toggle_autonomous,
+            "view_status": self._view_autonomous_status,
+            "view_logs": self._view_autonomous_logs,
+            "configure": self._configure_autonomous,
+        }
+
+        while True:
+            status = await self.autonomous_service.get_status()
+            is_running = status.get("running", False)
+
+            submenu = build_autonomous_submenu(
+                self.dashboard.console, handlers, is_running
+            )
+            result = await submenu.run()
+
+            if result is None:
+                break
+            elif result.action:
+                await result.action()
+
+    async def _toggle_autonomous(self) -> None:
+        """Toggle autonomous mode."""
+        status = await self.autonomous_service.get_status()
+
+        if status.get("running"):
+            await self.autonomous_service.stop()
+            self.dashboard.log_info("Autonomous mode stopped")
+        else:
+            await self.autonomous_service.start()
+            self.dashboard.log_info("Autonomous mode started")
+
+        await asyncio.sleep(0.5)
+
+    async def _view_autonomous_status(self) -> None:
+        """View autonomous status."""
+        self.dashboard.console.clear()
+        status = await self.autonomous_service.get_status()
+
+        self.dashboard.console.print("\n[bold]Autonomous Mode Status[/bold]")
+        running_status = "[green]Running[/green]" if status["running"] else "[red]Stopped[/red]"
+        self.dashboard.console.print(f"Status: {running_status}")
+        self.dashboard.console.print(f"Suggest only: {'Yes' if status['suggest_only'] else 'No'}")
+        self.dashboard.console.print(f"Within active hours: {'Yes' if status['within_active_hours'] else 'No'}")
+        self.dashboard.console.print(f"Active hours: {status['active_hours']}")
+        self.dashboard.console.print(f"Confidence threshold: {status['confidence_threshold']:.0%}")
+        self.dashboard.console.print(f"Sends this hour: {status['sends_this_hour']}/{status['max_per_hour']}")
+        self.dashboard.console.print(f"Pending suggestions: {status['pending_suggestions']}")
+
+        self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
+        read_key()
+
+    async def _view_autonomous_logs(self) -> None:
+        """View autonomous logs."""
+        self.dashboard.console.clear()
+        logs = await self.db.get_autonomous_logs(limit=20)
+        self.dashboard.print_autonomous_logs(logs)
+        self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
+        read_key()
+
+    async def _configure_autonomous(self) -> None:
+        """Configure autonomous mode."""
+        self.dashboard.console.clear()
+        config = self.autonomous_service.config.to_dict()
+
+        self.dashboard.console.print("\n[bold]Autonomous Configuration[/bold]")
+        for key, value in config.items():
+            self.dashboard.console.print(f"  {key}: {value}")
+
+        self.dashboard.console.print("\n[dim]Edit via 'autonomous config <key> <value>'[/dim]")
+        self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
+        read_key()
+
+    # ============ Main menu ============
+
+    async def run(self) -> None:
+        """Run the main menu loop."""
+        self._running = True
+
+        # Update cached suggestion count
+        self._cached_suggestion_count = await self._async_get_suggestion_count()
+
+        while self._running:
+            # Build main menu items
+            suggestion_count = await self._async_get_suggestion_count()
+
+            items = [
+                MenuItem(
+                    label="Suggestions",
+                    key="1",
+                    icon="💬",
+                    badge=suggestion_count,
+                    action=self._handle_suggestions_menu,
+                ),
+                MenuItem(
+                    label="Dashboard & Stats",
+                    key="2",
+                    icon="📊",
+                    action=self._handle_dashboard_menu,
+                ),
+                MenuItem(
+                    label="Contacts & Folders",
+                    key="3",
+                    icon="👥",
+                    action=self._handle_contacts_menu,
+                ),
+                MenuItem(
+                    label="Settings",
+                    key="4",
+                    icon="⚙️",
+                    action=self._handle_settings_menu,
+                ),
+                MenuItem(
+                    label="Voice Mode",
+                    key="5",
+                    icon="🎤",
+                    action=self._handle_voice_mode,
+                ),
+                MenuItem(
+                    label="Autonomous Mode",
+                    key="6",
+                    icon="🤖",
+                    action=self._handle_autonomous_menu,
+                ),
+            ]
+
+            config = MenuConfig(
+                title="PigeonAI",
+                badge_count=suggestion_count,
+            )
+
+            menu = Menu(self.dashboard.console, items, config)
+
+            try:
+                result = await menu.run()
+
+                if result is None:
+                    # Quit requested
+                    if self._confirm_quit():
+                        break
+                elif result.key == "?":
+                    await self._show_help()
+                elif result.action:
+                    await result.action()
+
+            except KeyboardInterrupt:
+                if self._confirm_quit():
+                    break
+
+    def _confirm_quit(self) -> bool:
+        """Confirm quit."""
+        self.dashboard.console.print("\n[cyan]Exit PigeonAI? (y/n)[/cyan] ", end="")
+        key = read_key()
+        self.dashboard.console.print()
+        return key in ("y", "Y", KeyCode.ENTER)
+
+    async def _show_help(self) -> None:
+        """Show help screen."""
+        from rich.panel import Panel
+
+        help_text = """
+[bold]Navigation[/bold]
+  [cyan]Arrow keys[/cyan]  Navigate menu items
+  [cyan]1-6[/cyan]         Direct selection
+  [cyan]Enter[/cyan]       Select item
+  [cyan]/[/cyan]           Search commands
+  [cyan]?[/cyan]           This help
+  [cyan]q[/cyan]           Quit / Go back
+
+[bold]Suggestions[/bold]
+  New suggestions popup automatically.
+  [cyan][a][/cyan]pprove  [cyan][e][/cyan]dit  [cyan][r][/cyan]eject  [cyan][i][/cyan]gnore
+
+[bold]Voice Mode[/bold]
+  Hold [cyan]Space[/cyan] for push-to-talk
+  [cyan]Tab[/cyan] to toggle continuous mode
+
+[bold]Tips[/bold]
+  - Use number keys for quick access
+  - Badge shows pending items
+  - Settings persist across sessions
+"""
+        self.dashboard.console.clear()
+        self.dashboard.console.print(
+            Panel(help_text, title="Help", border_style="blue", width=50)
+        )
+        self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
+        read_key()
+
+
 async def run_interactive(
     dashboard: Dashboard,
     handler: MessageHandler,
@@ -225,494 +990,21 @@ async def run_interactive(
     continuous_learner: ContinuousLearner,
     autonomous_service: AutonomousService,
 ) -> None:
-    """Run interactive command loop."""
-    dashboard.print_help()
+    """Run interactive menu system."""
+    controller = MenuController(
+        dashboard=dashboard,
+        handler=handler,
+        db=db,
+        settings=settings,
+        folder_manager=folder_manager,
+        stats_service=stats_service,
+        feedback_service=feedback_service,
+        interaction_tracker=interaction_tracker,
+        continuous_learner=continuous_learner,
+        autonomous_service=autonomous_service,
+    )
 
-    while True:
-        try:
-            cmd = dashboard.prompt_input("\n>").strip().lower()
-
-            if not cmd:
-                continue
-
-            parts = cmd.split()
-            command = parts[0]
-
-            if command in ("quit", "exit", "q"):
-                dashboard.log_info("Shutting down...")
-                break
-
-            elif command == "help":
-                dashboard.print_help()
-
-            elif command == "status":
-                connected = await handler.telegram.client.is_user_authorized()
-                llm_available = await handler.llm.is_available()
-                dashboard.print_status(
-                    connected=connected,
-                    llm_available=llm_available,
-                    auto_reply=settings.auto_reply_enabled,
-                )
-
-            elif command == "stats":
-                if len(parts) == 1:
-                    # Overview stats
-                    overview = await stats_service.get_overview_stats()
-                    dashboard.print_overview_stats(overview)
-                elif parts[1] == "sync":
-                    sync_stats = await stats_service.get_sync_stats()
-                    dashboard.print_sync_history(sync_stats.get("history", []))
-                    dashboard.console.print(f"\nTotal syncs (30 days): {sync_stats.get('total_syncs', 0)}")
-                    dashboard.console.print(f"Total messages synced: {sync_stats.get('total_messages_synced', 0)}")
-                elif parts[1] == "style":
-                    style_stats = await stats_service.get_style_stats()
-                    dashboard.print_style_stats(style_stats)
-                elif parts[1] == "replies":
-                    reply_stats = await stats_service.get_reply_analytics()
-                    dashboard.print_feedback_stats(reply_stats)
-                else:
-                    dashboard.log_error("Usage: stats | stats sync | stats style | stats replies")
-
-            elif command == "messages":
-                dashboard.print_recent_messages()
-
-            elif command == "pending":
-                replies = await db.get_pending_replies()
-                dashboard.print_pending_replies(replies)
-
-            elif command == "send" and len(parts) > 1:
-                try:
-                    reply_id = int(parts[1])
-                    if await handler.send_pending_reply(reply_id):
-                        dashboard.log_info(f"Reply {reply_id} sent!")
-                    else:
-                        dashboard.log_error("Failed to send reply")
-                except ValueError:
-                    dashboard.log_error("Invalid reply ID")
-
-            elif command == "sync":
-                # Check for "sync folder <id>" first
-                if len(parts) > 1 and parts[1] == "folder":
-                    if len(parts) > 2:
-                        try:
-                            folder_id = int(parts[2])
-                            # Optional: limit per chat (default 100)
-                            limit_per_chat = int(parts[3]) if len(parts) > 3 else 100
-
-                            dashboard.log_info(f"Syncing up to {limit_per_chat} messages per chat from folder {folder_id}...")
-
-                            sync_id = await db.start_sync("folder", folder_id)
-                            dialogs = await folder_manager.get_dialogs_in_folder(folder_id)
-
-                            total_messages = 0
-                            for dialog in dialogs:
-                                try:
-                                    count = await handler.sync_messages(dialog["id"], limit=limit_per_chat)
-                                    total_messages += count
-                                except Exception:
-                                    pass
-
-                            await db.complete_sync(sync_id, len(dialogs), total_messages)
-                            dashboard.log_info(
-                                f"Synced {total_messages} messages from {len(dialogs)} chats in folder {folder_id}"
-                            )
-                        except ValueError:
-                            dashboard.log_error("Invalid folder ID")
-                    else:
-                        dashboard.log_error("Usage: sync folder <id> [messages_per_chat]")
-                else:
-                    # Regular sync: sync [messages_per_chat] [max_chats]
-                    limit_per_chat = 100
-                    max_chats = 50
-                    if len(parts) >= 2 and parts[1].isdigit():
-                        limit_per_chat = int(parts[1])
-                    if len(parts) >= 3 and parts[2].isdigit():
-                        max_chats = int(parts[2])
-
-                    dashboard.log_info(f"Syncing up to {limit_per_chat} messages from up to {max_chats} chats...")
-                    results = await handler.sync_all_chats(
-                        limit_per_chat=limit_per_chat,
-                        max_chats=max_chats,
-                    )
-                    dashboard.log_info(
-                        f"Synced {results['total_messages']} messages "
-                        f"from {results['chats_synced']} chats "
-                        f"({results['errors']} errors)"
-                    )
-
-            elif command == "style":
-                dashboard.log_info("Analyzing your writing style...")
-                profile = await handler.update_style_profile()
-                summary = handler.style_analyzer.summarize_style(profile)
-                dashboard.console.print(f"\n[bold]Your style:[/bold] {summary}")
-                dashboard.console.print(f"Sample count: {profile.get('sample_count', 0)}")
-
-            elif command == "config":
-                dashboard.console.print(f"LLM Provider: {settings.llm_provider}")
-                if settings.llm_provider == "ollama":
-                    dashboard.console.print(f"Model: {settings.ollama_model}")
-                else:
-                    dashboard.console.print(f"Model: {settings.claude_model}")
-                dashboard.console.print(f"Auto-reply: {settings.auto_reply_enabled}")
-                dashboard.console.print(f"Confidence threshold: {settings.confidence_threshold}")
-                dashboard.console.print(f"Rate limit: {settings.rate_limit_messages_per_minute}/min")
-
-            elif command == "llm":
-                if len(parts) == 1:
-                    # Show LLM status
-                    dashboard.console.print(f"\n[bold]LLM Configuration[/bold]")
-                    dashboard.console.print(f"Provider: {settings.llm_provider}")
-                    if settings.llm_provider == "ollama":
-                        dashboard.console.print(f"Model: {settings.ollama_model}")
-                        dashboard.console.print(f"Host: {settings.ollama_host}")
-                    else:
-                        dashboard.console.print(f"Model: {settings.claude_model}")
-                    dashboard.console.print(f"\n[dim]Available providers: ollama, claude (API key), claude_oauth (Pro/Max)[/dim]")
-                    dashboard.console.print(f"[dim]Set in .env: LLM_PROVIDER=claude_oauth[/dim]")
-
-                elif parts[1] == "login" and settings.llm_provider == "claude_oauth":
-                    # Force re-authenticate
-                    if CLAUDE_OAUTH_AVAILABLE and hasattr(handler.llm, 'authenticate'):
-                        dashboard.log_info("Starting Claude OAuth authentication...")
-                        try:
-                            await handler.llm.authenticate(force=True)
-                            dashboard.log_info("OAuth authentication successful!")
-                        except Exception as e:
-                            dashboard.log_error(f"Authentication failed: {e}")
-                    else:
-                        dashboard.log_error("OAuth login only available with claude_oauth provider")
-
-                elif parts[1] == "logout" and settings.llm_provider == "claude_oauth":
-                    # Clear OAuth tokens
-                    if CLAUDE_OAUTH_AVAILABLE and hasattr(handler.llm, 'logout'):
-                        handler.llm.logout()
-                        dashboard.log_info("Logged out from Claude OAuth")
-                    else:
-                        dashboard.log_error("OAuth logout only available with claude_oauth provider")
-
-                elif parts[1] == "status":
-                    available = await handler.llm.is_available()
-                    if available:
-                        dashboard.console.print(f"[green]LLM is available[/green]")
-                    else:
-                        dashboard.console.print(f"[red]LLM is not available[/red]")
-
-                else:
-                    dashboard.log_error("Usage: llm | llm login | llm logout | llm status")
-
-            elif command == "auto":
-                if len(parts) > 1:
-                    if parts[1] in ("on", "true", "1"):
-                        settings.auto_reply_enabled = True
-                        dashboard.log_info("Auto-reply enabled")
-                    elif parts[1] in ("off", "false", "0"):
-                        settings.auto_reply_enabled = False
-                        dashboard.log_info("Auto-reply disabled")
-
-            elif command == "threshold" and len(parts) > 1:
-                try:
-                    threshold = float(parts[1])
-                    if 0 <= threshold <= 1:
-                        settings.confidence_threshold = threshold
-                        dashboard.log_info(f"Confidence threshold set to {threshold}")
-                    else:
-                        dashboard.log_error("Threshold must be between 0 and 1")
-                except ValueError:
-                    dashboard.log_error("Invalid threshold value")
-
-            elif command == "listen":
-                dashboard.log_info("Starting message listener... (Ctrl+C to stop)")
-                try:
-                    await handler.start_listening()
-                except KeyboardInterrupt:
-                    dashboard.log_info("Listener stopped")
-
-            # Contact management commands
-            elif command == "contacts":
-                contacts = await db.get_contacts_with_stats()
-                dashboard.print_contacts(contacts)
-
-            elif command == "mute" and len(parts) > 1:
-                contact_name = " ".join(parts[1:])
-                contacts = await db.get_all_contacts()
-                contact = next(
-                    (c for c in contacts if contact_name.lower() in (c.get("name") or "").lower()),
-                    None
-                )
-                if contact:
-                    await db.update_contact_settings(
-                        contact["telegram_id"],
-                        auto_reply_enabled=False,
-                        category="muted",
-                    )
-                    dashboard.log_info(f"Muted {contact.get('name')}")
-                else:
-                    dashboard.log_error(f"Contact not found: {contact_name}")
-
-            elif command == "unmute" and len(parts) > 1:
-                contact_name = " ".join(parts[1:])
-                contacts = await db.get_all_contacts()
-                contact = next(
-                    (c for c in contacts if contact_name.lower() in (c.get("name") or "").lower()),
-                    None
-                )
-                if contact:
-                    await db.update_contact_settings(
-                        contact["telegram_id"],
-                        auto_reply_enabled=True,
-                        category="normal",
-                    )
-                    dashboard.log_info(f"Unmuted {contact.get('name')}")
-                else:
-                    dashboard.log_error(f"Contact not found: {contact_name}")
-
-            elif command == "vip" and len(parts) > 1:
-                contact_name = " ".join(parts[1:])
-                contacts = await db.get_all_contacts()
-                contact = next(
-                    (c for c in contacts if contact_name.lower() in (c.get("name") or "").lower()),
-                    None
-                )
-                if contact:
-                    await db.update_contact_settings(
-                        contact["telegram_id"],
-                        importance_score=1.0,
-                        category="vip",
-                    )
-                    dashboard.log_info(f"Marked {contact.get('name')} as VIP")
-                else:
-                    dashboard.log_error(f"Contact not found: {contact_name}")
-
-            # Folder management commands
-            elif command == "folders":
-                if len(parts) == 1:
-                    # List folders
-                    dashboard.log_info("Fetching folders from Telegram...")
-                    folders = await folder_manager.get_all_folders()
-                    db_folders = await db.get_all_folders()
-
-                    # Merge with DB info
-                    for folder in folders:
-                        db_folder = next(
-                            (f for f in db_folders if f["folder_id"] == folder["folder_id"]),
-                            None
-                        )
-                        if db_folder:
-                            folder["is_monitored"] = db_folder.get("is_monitored", False)
-                        else:
-                            folder["is_monitored"] = False
-
-                    dashboard.print_folders(folders)
-
-                elif parts[1] == "monitor" and len(parts) > 2:
-                    try:
-                        folder_id = int(parts[2])
-                        if await folder_manager.set_folder_monitored(folder_id, True):
-                            dashboard.log_info(f"Now monitoring folder {folder_id}")
-                        else:
-                            dashboard.log_error(f"Folder {folder_id} not found")
-                    except ValueError:
-                        dashboard.log_error("Invalid folder ID")
-
-                elif parts[1] == "unmonitor" and len(parts) > 2:
-                    try:
-                        folder_id = int(parts[2])
-                        if await folder_manager.set_folder_monitored(folder_id, False):
-                            dashboard.log_info(f"Stopped monitoring folder {folder_id}")
-                        else:
-                            dashboard.log_error(f"Folder {folder_id} not found")
-                    except ValueError:
-                        dashboard.log_error("Invalid folder ID")
-
-                else:
-                    dashboard.log_error("Usage: folders | folders monitor <id> | folders unmonitor <id>")
-
-            # Suggestion commands
-            elif command == "suggestions":
-                suggestions = await handler.suggestion_service.get_pending_suggestions()
-                dashboard.print_suggestions([s.to_dict() for s in suggestions])
-
-            elif command == "approve" and len(parts) > 1:
-                try:
-                    suggestion_id = int(parts[1])
-                    suggestion = await handler.suggestion_service.approve_suggestion(suggestion_id)
-                    if suggestion:
-                        # Send the message
-                        chat_id = int(suggestion.telegram_id)
-                        await handler.telegram.send_message(chat_id, suggestion.draft_text)
-                        await handler.suggestion_service.update_status(suggestion_id, "sent")
-                        dashboard.log_info(f"Sent reply to {suggestion.contact_name}")
-                    else:
-                        dashboard.log_error(f"Suggestion {suggestion_id} not found")
-                except ValueError:
-                    dashboard.log_error("Invalid suggestion ID")
-
-            elif command == "reject" and len(parts) > 1:
-                try:
-                    suggestion_id = int(parts[1])
-                    if await handler.suggestion_service.reject_suggestion(suggestion_id):
-                        dashboard.log_info(f"Rejected suggestion {suggestion_id}")
-                    else:
-                        dashboard.log_error(f"Suggestion {suggestion_id} not found")
-                except ValueError:
-                    dashboard.log_error("Invalid suggestion ID")
-
-            elif command == "edit" and len(parts) > 2:
-                try:
-                    suggestion_id = int(parts[1])
-                    new_text = " ".join(parts[2:])
-                    suggestion = await handler.suggestion_service.edit_suggestion(suggestion_id, new_text)
-                    if suggestion:
-                        # Send the edited message
-                        chat_id = int(suggestion.telegram_id)
-                        await handler.telegram.send_message(chat_id, new_text)
-                        await handler.suggestion_service.update_status(suggestion_id, "sent")
-                        dashboard.log_info(f"Sent edited reply to {suggestion.contact_name}")
-                    else:
-                        dashboard.log_error(f"Suggestion {suggestion_id} not found")
-                except ValueError:
-                    dashboard.log_error("Invalid suggestion ID")
-
-
-            # Learning commands
-            elif command == "learn":
-                if len(parts) == 1:
-                    # Show learning summary
-                    summary = await continuous_learner.get_learning_summary()
-                    dashboard.console.print("\n[bold]Learning Summary[/bold]")
-                    dashboard.console.print(f"Total examples: {summary.get('total_examples', 0)}")
-                    dashboard.console.print(f"Approved: {summary.get('approved', 0)}")
-                    dashboard.console.print(f"Edited: {summary.get('edited', 0)}")
-                    dashboard.console.print(f"Avg response length: {summary.get('avg_response_length', 0):.0f} chars")
-
-                    if summary.get("learned_patterns"):
-                        dashboard.console.print("\n[bold]Learned Patterns:[/bold]")
-                        for pattern in summary["learned_patterns"]:
-                            dashboard.console.print(f"  - {pattern}")
-
-                    if summary.get("profile_age"):
-                        dashboard.console.print(f"\nStyle profile age: {summary.get('profile_age'):.1f} hours")
-
-                elif parts[1] == "refresh":
-                    dashboard.log_info("Refreshing style profile...")
-                    profile = await continuous_learner.refresh_style_profile()
-                    dashboard.log_info(f"Style profile updated with {profile.get('sample_count', 0)} samples")
-
-                    # Also analyze corrections
-                    patterns = await continuous_learner.analyze_corrections()
-                    if patterns:
-                        dashboard.console.print("\n[bold]Learned from your corrections:[/bold]")
-                        for pattern in patterns:
-                            dashboard.console.print(f"  - {pattern}")
-
-                    # Update reply generator with feedback insights
-                    feedback_insights = await feedback_service.get_learning_insights()
-                    handler.reply_generator.set_feedback_insights(feedback_insights)
-
-                elif parts[1] == "examples":
-                    examples = continuous_learner.export_training_data()
-                    if not examples:
-                        dashboard.console.print("[dim]No learning examples yet[/dim]")
-                    else:
-                        dashboard.console.print(f"\n[bold]Learning Examples ({len(examples)} total)[/bold]")
-                        for ex in examples[:10]:
-                            context = ex.get("context", "")[:40]
-                            response = ex.get("response", "")[:40]
-                            status = "approved" if ex.get("was_approved") else ("edited" if ex.get("was_edited") else "rejected")
-                            dashboard.console.print(f"  [{status}] \"{context}\" -> \"{response}\"")
-
-                else:
-                    dashboard.log_error("Usage: learn | learn refresh | learn examples")
-
-            # Autonomous commands
-            elif command == "autonomous":
-                if len(parts) == 1:
-                    dashboard.log_error("Usage: autonomous start|stop|status|config|logs")
-
-                elif parts[1] == "start":
-                    if await autonomous_service.start():
-                        dashboard.log_info("Autonomous mode started")
-                        dashboard.console.print(
-                            f"[dim]Confidence threshold: {autonomous_service.config.min_confidence_for_auto:.0%}[/dim]"
-                        )
-                        dashboard.console.print(
-                            f"[dim]Active hours: {autonomous_service.config.active_hours_start}:00 - {autonomous_service.config.active_hours_end}:00[/dim]"
-                        )
-                    else:
-                        dashboard.log_error("Autonomous mode already running")
-
-                elif parts[1] == "stop":
-                    if await autonomous_service.stop():
-                        dashboard.log_info("Autonomous mode stopped")
-                    else:
-                        dashboard.log_error("Autonomous mode not running")
-
-                elif parts[1] == "status":
-                    status = await autonomous_service.get_status()
-                    dashboard.console.print("\n[bold]Autonomous Mode Status[/bold]")
-                    running_status = "[green]Running[/green]" if status["running"] else "[red]Stopped[/red]"
-                    dashboard.console.print(f"Status: {running_status}")
-                    dashboard.console.print(f"Suggest only: {'Yes' if status['suggest_only'] else 'No'}")
-                    dashboard.console.print(f"Within active hours: {'Yes' if status['within_active_hours'] else 'No'}")
-                    dashboard.console.print(f"Active hours: {status['active_hours']}")
-                    dashboard.console.print(f"Confidence threshold: {status['confidence_threshold']:.0%}")
-                    dashboard.console.print(f"Sends this hour: {status['sends_this_hour']}/{status['max_per_hour']}")
-                    dashboard.console.print(f"Pending suggestions: {status['pending_suggestions']}")
-
-                elif parts[1] == "config":
-                    if len(parts) == 2:
-                        # Show config
-                        config = autonomous_service.config.to_dict()
-                        dashboard.console.print("\n[bold]Autonomous Configuration[/bold]")
-                        for key, value in config.items():
-                            dashboard.console.print(f"  {key}: {value}")
-                    elif len(parts) >= 4:
-                        # Set config value
-                        key = parts[2]
-                        value = " ".join(parts[3:])
-
-                        try:
-                            config = autonomous_service.config
-                            if key == "min_confidence_for_auto":
-                                config.min_confidence_for_auto = float(value)
-                            elif key == "max_auto_per_hour":
-                                config.max_auto_per_hour = int(value)
-                            elif key == "active_hours_start":
-                                config.active_hours_start = int(value)
-                            elif key == "active_hours_end":
-                                config.active_hours_end = int(value)
-                            elif key == "suggest_only":
-                                config.suggest_only = value.lower() in ("true", "1", "yes")
-                            else:
-                                dashboard.log_error(f"Unknown config key: {key}")
-                                return
-
-                            autonomous_service.set_config(config)
-                            config.save(settings.data_dir / "autonomous_config.json")
-                            dashboard.log_info(f"Set {key} = {value}")
-                        except ValueError:
-                            dashboard.log_error(f"Invalid value for {key}")
-                    else:
-                        dashboard.log_error("Usage: autonomous config | autonomous config <key> <value>")
-
-                elif parts[1] == "logs":
-                    logs = await db.get_autonomous_logs(limit=20)
-                    dashboard.print_autonomous_logs(logs)
-
-                else:
-                    dashboard.log_error("Usage: autonomous start|stop|status|config|logs")
-
-            else:
-                dashboard.log_error(f"Unknown command: {command}")
-                dashboard.console.print("Type [cyan]help[/cyan] for available commands")
-
-        except KeyboardInterrupt:
-            dashboard.console.print()
-            if dashboard.confirm("Exit?"):
-                break
-
-        except Exception as e:
-            dashboard.log_error(str(e))
+    await controller.run()
 
 
 async def async_main() -> None:
@@ -840,7 +1132,8 @@ async def async_main() -> None:
 @click.option("--setup", is_flag=True, help="Run first-time setup")
 @click.option("--sync", is_flag=True, help="Sync messages and exit")
 @click.option("--listen", is_flag=True, help="Start listening for messages")
-def main(setup: bool, sync: bool, listen: bool) -> None:
+@click.option("--classic", is_flag=True, help="Use classic command-line interface")
+def main(setup: bool, sync: bool, listen: bool, classic: bool) -> None:
     """PigeonAI - Personal message manager with local LLM."""
     try:
         asyncio.run(async_main())
