@@ -77,7 +77,7 @@ class Menu:
         if self.config.show_help_hint:
             hints.append("[cyan][?][/cyan] Help")
         if self.config.show_search_hint:
-            hints.append("[cyan][/][/cyan] Search")
+            hints.append("[cyan]\\[/][/cyan] Search")
         hints.append("[cyan][q][/cyan] Quit")
 
         lines.append("  " + "   ".join(hints))
