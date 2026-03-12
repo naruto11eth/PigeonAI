@@ -131,13 +131,15 @@ class BoxDrawer:
         # Top border with title
         top_line = cls.TOP_LEFT
         if title:
+            plain_title = Text.from_markup(title).plain
             top_line += f" {title} "
-            remaining = inner_width - len(title) - 2
+            remaining = inner_width - len(plain_title) - 2
         else:
             remaining = inner_width
 
         if title_right:
-            top_line += cls.HORIZONTAL * (remaining - len(title_right) - 2)
+            plain_right = Text.from_markup(title_right).plain
+            top_line += cls.HORIZONTAL * max(0, remaining - len(plain_right) - 2)
             top_line += f" {title_right} "
         else:
             top_line += cls.HORIZONTAL * remaining
