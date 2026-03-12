@@ -32,10 +32,16 @@ class Database:
 
     async def connect(self) -> None:
         """Connect to database and create tables if needed."""
+        import os
+
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        os.chmod(self.db_path.parent, 0o700)
+
         self._connection = await aiosqlite.connect(self.db_path)
         self._connection.row_factory = aiosqlite.Row
         await self._create_tables()
+
+        os.chmod(self.db_path, 0o600)
 
     async def close(self) -> None:
         """Close database connection."""
@@ -354,8 +360,16 @@ class Database:
             (sent_at.isoformat(), contact_id),
         )
 
+        if not row:
+            # Duplicate message - fetch existing ID
+            existing = await self.conn.execute(
+                "SELECT id FROM messages WHERE telegram_msg_id = ? AND contact_id = ?",
+                (telegram_msg_id, contact_id),
+            )
+            row = await existing.fetchone()
+
         await self._commit()
-        return row["id"] if row else 0
+        return row["id"] if row else None
 
     async def get_messages(
         self,
