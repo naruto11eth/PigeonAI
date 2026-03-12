@@ -56,7 +56,7 @@ htmlcov/
 
 # Encrypted storage
 data/
-storage/
+/storage/
 
 # Model files (large)
 models/

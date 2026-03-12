@@ -32,8 +32,11 @@ class EncryptionManager:
         salt = secrets.token_bytes(16)
 
         if self.salt_path:
+            import os
+
             self.salt_path.parent.mkdir(parents=True, exist_ok=True)
             self.salt_path.write_bytes(salt)
+            os.chmod(self.salt_path, 0o600)
 
         return salt
 
