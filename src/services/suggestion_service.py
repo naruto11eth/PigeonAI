@@ -315,6 +315,12 @@ class SuggestionService:
         original_draft = suggestion.draft_text
         suggestion.draft_text = new_text
 
+        # Persist new draft text to database
+        await self._db.conn.execute(
+            "UPDATE suggested_replies SET draft_text = ? WHERE id = ?",
+            (self._db._encrypt(new_text), suggestion_id),
+        )
+
         await self.update_status(suggestion_id, "edited")
 
         # Track feedback with edit
