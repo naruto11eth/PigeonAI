@@ -942,9 +942,9 @@ class MenuController:
                 result = await menu.run()
 
                 if result is None:
-                    # Quit requested
                     if self._confirm_quit():
                         break
+                    continue
                 elif result.key == "?":
                     await self._show_help()
                 elif result.action:
@@ -1024,7 +1024,7 @@ async def run_interactive(
     await controller.run()
 
 
-async def async_main() -> None:
+async def async_main(setup: bool = False, sync: bool = False, listen: bool = False) -> None:
     """Async main function."""
     settings = get_settings()
     dashboard = Dashboard()
@@ -1133,7 +1133,22 @@ async def async_main() -> None:
             ),
         )
 
-        # Run interactive mode
+        # Handle CLI flags for non-interactive modes
+        if sync:
+            dashboard.log_info("Syncing messages...")
+            results = await handler.sync_all_chats(limit_per_chat=100, max_chats=50)
+            dashboard.log_info(
+                f"Synced {results['total_messages']} messages "
+                f"from {results['chats_synced']} chats"
+            )
+            return
+
+        if listen:
+            dashboard.log_info("Starting message listener... (Ctrl+C to stop)")
+            await handler.start_listening()
+            return
+
+        # Run interactive menu
         await run_interactive(
             dashboard, handler, db, settings, folder_manager,
             stats_service, feedback_service, interaction_tracker, continuous_learner,
@@ -1153,7 +1168,7 @@ async def async_main() -> None:
 def main(setup: bool, sync: bool, listen: bool, classic: bool) -> None:
     """PigeonAI - Personal message manager with local LLM."""
     try:
-        asyncio.run(async_main())
+        asyncio.run(async_main(setup=setup, sync=sync, listen=listen))
     except KeyboardInterrupt:
         print("\nGoodbye!")
     except Exception as e:
