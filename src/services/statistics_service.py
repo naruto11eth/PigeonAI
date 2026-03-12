@@ -105,25 +105,28 @@ class StatisticsService:
             return {"error": "No style profile available"}
 
         # Get message length distribution
-        cursor = await self._db.conn.execute(
-            """
-            SELECT
-                CASE
-                    WHEN length(encrypted_text) < 20 THEN 'very_short'
-                    WHEN length(encrypted_text) < 50 THEN 'short'
-                    WHEN length(encrypted_text) < 100 THEN 'medium'
-                    WHEN length(encrypted_text) < 200 THEN 'long'
-                    ELSE 'very_long'
-                END as length_category,
-                COUNT(*) as count
-            FROM messages
-            WHERE is_outgoing = 1
-            GROUP BY length_category
-            """
-        )
+        # When encryption is active, encrypted_text length is meaningless.
+        # Fall back to style profile's avg_message_length for distribution.
         length_dist = {}
-        async for row in cursor:
-            length_dist[row["length_category"]] = row["count"]
+        if not self._db.encryption:
+            cursor = await self._db.conn.execute(
+                """
+                SELECT
+                    CASE
+                        WHEN length(encrypted_text) < 20 THEN 'very_short'
+                        WHEN length(encrypted_text) < 50 THEN 'short'
+                        WHEN length(encrypted_text) < 100 THEN 'medium'
+                        WHEN length(encrypted_text) < 200 THEN 'long'
+                        ELSE 'very_long'
+                    END as length_category,
+                    COUNT(*) as count
+                FROM messages
+                WHERE is_outgoing = 1
+                GROUP BY length_category
+                """
+            )
+            async for row in cursor:
+                length_dist[row["length_category"]] = row["count"]
 
         # Get emoji usage
         emoji_patterns = profile.get("emoji_patterns", {})

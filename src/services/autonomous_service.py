@@ -183,6 +183,15 @@ class AutonomousService:
                     if not self._running:
                         break
 
+                    # Atomically claim the suggestion to prevent double-processing
+                    claimed = await self._db.conn.execute(
+                        "UPDATE suggested_replies SET status = 'processing' WHERE id = ? AND status = 'pending'",
+                        (suggestion.id,),
+                    )
+                    if claimed.rowcount == 0:
+                        continue  # Already claimed by another processor
+
+                    await self._db._commit()
                     await self._process_single_suggestion(suggestion)
 
                 # Wait before checking again
