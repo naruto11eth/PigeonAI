@@ -2,7 +2,7 @@
 
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from src.ai.local_llm import OllamaClient
@@ -20,7 +20,7 @@ class LearningExample:
     was_approved: bool = False
     was_edited: bool = False
     contact_name: Optional[str] = None
-    timestamp: datetime = field(default_factory=datetime.utcnow)
+    timestamp: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 class ContinuousLearner:
@@ -102,6 +102,8 @@ class ContinuousLearner:
         parts = ["=== STYLE PROFILE ==="]
 
         # Basic style analysis
+        if not self._style_analyzer:
+            return ""
         style_summary = self._style_analyzer.summarize_style(style_profile)
         parts.append(style_summary)
 
@@ -195,6 +197,9 @@ class ContinuousLearner:
         # Get recent outgoing messages
         messages = await self._db.get_my_messages_for_style(limit=200)
 
+        if not self._style_analyzer:
+            return {}
+
         if len(messages) < 20:
             return self._style_analyzer._empty_profile()
 
@@ -211,7 +216,7 @@ class ContinuousLearner:
         )
 
         self._enhanced_profile = profile
-        self._profile_timestamp = datetime.utcnow()
+        self._profile_timestamp = datetime.now(timezone.utc)
 
         return profile
 
@@ -320,7 +325,7 @@ Output ONLY the patterns as a bullet list, nothing else."""
             "learned_patterns": self._learned_patterns,
             "avg_response_length": avg_length,
             "profile_age": (
-                (datetime.utcnow() - self._profile_timestamp).total_seconds() / 3600
+                (datetime.now(timezone.utc) - self._profile_timestamp).total_seconds() / 3600
                 if self._profile_timestamp
                 else None
             ),
@@ -336,5 +341,5 @@ Output ONLY the patterns as a bullet list, nothing else."""
             return True
 
         # Refresh if older than 24 hours
-        age = datetime.utcnow() - self._profile_timestamp
+        age = datetime.now(timezone.utc) - self._profile_timestamp
         return age > timedelta(hours=24)

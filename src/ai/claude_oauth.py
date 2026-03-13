@@ -12,7 +12,7 @@ import os
 import secrets
 import webbrowser
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urlencode
@@ -43,7 +43,7 @@ class OAuthTokens:
 
     def is_expired(self) -> bool:
         """Check if access token is expired (with 5 min buffer)."""
-        return datetime.utcnow() >= (self.expires_at - timedelta(minutes=5))
+        return datetime.now(timezone.utc) >= (self.expires_at - timedelta(minutes=5))
 
     def to_dict(self) -> dict:
         """Serialize to dictionary."""
@@ -217,7 +217,7 @@ class ClaudeOAuthClient:
         self._tokens = OAuthTokens(
             access_token=result["access_token"],
             refresh_token=result["refresh_token"],
-            expires_at=datetime.utcnow() + timedelta(seconds=expires_in),
+            expires_at=datetime.now(timezone.utc) + timedelta(seconds=expires_in),
             scope=result.get("scope", ""),
         )
 
@@ -248,7 +248,7 @@ class ClaudeOAuthClient:
         self._tokens = OAuthTokens(
             access_token=result["access_token"],
             refresh_token=result.get("refresh_token", self._tokens.refresh_token),
-            expires_at=datetime.utcnow() + timedelta(seconds=expires_in),
+            expires_at=datetime.now(timezone.utc) + timedelta(seconds=expires_in),
             scope=result.get("scope", self._tokens.scope),
         )
 
