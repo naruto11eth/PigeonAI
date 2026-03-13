@@ -699,9 +699,15 @@ class MenuController:
             elif result.action:
                 await result.action()
 
+    def _persist_setting(self, key: str, value) -> None:
+        """Persist a setting to user config file."""
+        config_path = self.settings.data_dir / "user_config.json"
+        _save_user_config(config_path, {key: value})
+
     async def _toggle_auto_reply(self) -> None:
         """Toggle auto-reply setting."""
         self.settings.auto_reply_enabled = not self.settings.auto_reply_enabled
+        self._persist_setting("auto_reply_enabled", self.settings.auto_reply_enabled)
         status = "enabled" if self.settings.auto_reply_enabled else "disabled"
         self.dashboard.log_info(f"Auto-reply {status}")
         await asyncio.sleep(0.5)
@@ -734,6 +740,7 @@ class MenuController:
 
         if result:
             self.settings.confidence_threshold = float(result[0].value)
+            self._persist_setting("confidence_threshold", self.settings.confidence_threshold)
             self.dashboard.log_info(f"Threshold set to {self.settings.confidence_threshold:.0%}")
             await asyncio.sleep(0.5)
 
@@ -772,6 +779,7 @@ class MenuController:
 
         if key == "1":
             self.settings.voice_push_to_talk = not self.settings.voice_push_to_talk
+            self._persist_setting("voice_push_to_talk", self.settings.voice_push_to_talk)
             new_mode = "Push-to-Talk" if self.settings.voice_push_to_talk else "Continuous"
             self.dashboard.log_info(f"Voice mode set to {new_mode}")
             await asyncio.sleep(0.5)
@@ -1024,11 +1032,42 @@ async def run_interactive(
     await controller.run()
 
 
+def _load_user_config(config_path: Path) -> dict:
+    """Load persisted user config from JSON file."""
+    import json
+    if config_path.exists():
+        try:
+            return json.loads(config_path.read_text())
+        except (json.JSONDecodeError, OSError):
+            return {}
+    return {}
+
+
+def _save_user_config(config_path: Path, updates: dict) -> None:
+    """Save user config updates to JSON file."""
+    import json
+    config = _load_user_config(config_path)
+    config.update(updates)
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text(json.dumps(config, indent=2))
+
+
 async def async_main(setup: bool = False, sync: bool = False, listen: bool = False) -> None:
     """Async main function."""
     settings = get_settings()
     dashboard = Dashboard()
     creds = CredentialManager()
+
+    # Restore persisted user config
+    user_config = _load_user_config(settings.data_dir / "user_config.json")
+    if user_config.get("onboarding_completed"):
+        settings.onboarding_completed = True
+    if "auto_reply_enabled" in user_config:
+        settings.auto_reply_enabled = user_config["auto_reply_enabled"]
+    if "confidence_threshold" in user_config:
+        settings.confidence_threshold = user_config["confidence_threshold"]
+    if "voice_push_to_talk" in user_config:
+        settings.voice_push_to_talk = user_config["voice_push_to_talk"]
 
     # Check credentials - prefer .env, fall back to keyring
     api_id = settings.telegram_api_id or creds.get_api_id()
@@ -1082,6 +1121,42 @@ async def async_main(setup: bool = False, sync: bool = False, listen: bool = Fal
 
         # Initialize folder manager
         folder_manager = FolderManager(telegram.client, db)
+
+        # Run onboarding wizard for first-time users
+        if setup or not settings.onboarding_completed:
+            async def _get_folders():
+                return await folder_manager.get_all_folders()
+
+            async def _get_contacts():
+                return await db.get_contacts_with_stats()
+
+            async def _authenticate(api_id_val, api_hash_val):
+                return True  # Already authenticated at this point
+
+            wizard = OnboardingWizard(
+                console=dashboard.console,
+                get_folders=_get_folders,
+                get_contacts=_get_contacts,
+                authenticate_telegram=_authenticate,
+            )
+            result = await wizard.run()
+
+            if result.completed or result.skipped:
+                settings.onboarding_completed = True
+                # Persist to config
+                config_path = settings.data_dir / "user_config.json"
+                _save_user_config(config_path, {"onboarding_completed": True})
+
+                if result.completed:
+                    # Apply wizard selections
+                    for folder_id in result.monitored_folders:
+                        await folder_manager.set_folder_monitored(folder_id, True)
+                    for contact_id in result.vip_contacts:
+                        await db.update_contact_settings(
+                            str(contact_id), importance_score=1.0, category="vip",
+                        )
+                    settings.auto_reply_enabled = result.auto_reply_enabled
+                    settings.confidence_threshold = result.confidence_threshold
 
         # Initialize statistics service
         stats_service = StatisticsService(db)
