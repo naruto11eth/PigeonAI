@@ -1,7 +1,7 @@
 """Main message handler coordinating all assistant functionality."""
 
 import asyncio
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional, Callable, Awaitable
 
 from typing import Union
@@ -214,7 +214,7 @@ class MessageHandler:
             contact_id=contact_id,
             text=message["text"],
             is_outgoing=False,
-            sent_at=message.get("date", datetime.utcnow()),
+            sent_at=message.get("date", datetime.now(timezone.utc)),
             sender_name=message.get("sender_name"),
             priority_score=priority,
         )
@@ -321,7 +321,7 @@ class MessageHandler:
             await self.db.update_reply_status(
                 reply_id=reply_id,
                 status="sent",
-                sent_at=datetime.utcnow(),
+                sent_at=datetime.now(timezone.utc),
             )
 
             return True
@@ -402,7 +402,7 @@ class MessageHandler:
                     contact_id=contact_id,
                     text=msg["text"],
                     is_outgoing=msg["is_outgoing"],
-                    sent_at=msg.get("date", datetime.utcnow()),
+                    sent_at=msg.get("date", datetime.now(timezone.utc)),
                     sender_name=msg.get("sender_name"),
                 )
                 count += 1
