@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -245,7 +245,7 @@ class Database:
                 updated_at = excluded.updated_at
             RETURNING id
             """,
-            (telegram_id, name, username, is_group, is_channel, datetime.utcnow().isoformat()),
+            (telegram_id, name, username, is_group, is_channel, datetime.now(timezone.utc).isoformat()),
         )
         row = await cursor.fetchone()
         await self._commit()
@@ -298,7 +298,7 @@ class Database:
             return
 
         updates.append("updated_at = ?")
-        params.append(datetime.utcnow().isoformat())
+        params.append(datetime.now(timezone.utc).isoformat())
         params.append(telegram_id)
 
         await self.conn.execute(
@@ -460,7 +460,7 @@ class Database:
         Returns:
             Number of deleted messages
         """
-        cutoff = datetime.utcnow().isoformat()[:10]  # Date only
+        cutoff = datetime.now(timezone.utc).isoformat()[:10]  # Date only
         cursor = await self.conn.execute(
             """
             DELETE FROM messages
@@ -559,7 +559,7 @@ class Database:
                 json.dumps(emoji_patterns),
                 avg_message_length,
                 sample_count,
-                datetime.utcnow().isoformat(),
+                datetime.now(timezone.utc).isoformat(),
             ),
         )
         await self._commit()
@@ -602,7 +602,7 @@ class Database:
             VALUES (?, ?, ?, 'running')
             RETURNING id
             """,
-            (sync_type, folder_id, datetime.utcnow().isoformat()),
+            (sync_type, folder_id, datetime.now(timezone.utc).isoformat()),
         )
         row = await cursor.fetchone()
         await self._commit()
@@ -622,7 +622,7 @@ class Database:
             SET chats_synced = ?, messages_synced = ?, completed_at = ?, status = ?
             WHERE id = ?
             """,
-            (chats_synced, messages_synced, datetime.utcnow().isoformat(), status, sync_id),
+            (chats_synced, messages_synced, datetime.now(timezone.utc).isoformat(), status, sync_id),
         )
         await self._commit()
 
@@ -726,7 +726,7 @@ class Database:
                 {field} = {field} + 1,
                 updated_at = excluded.updated_at
             """,
-            (contact_id, datetime.utcnow().isoformat()),
+            (contact_id, datetime.now(timezone.utc).isoformat()),
         )
         await self._commit()
 
@@ -775,7 +775,7 @@ class Database:
     ) -> None:
         """Update interaction patterns for a contact."""
         updates = ["updated_at = ?"]
-        params = [datetime.utcnow().isoformat()]
+        params = [datetime.now(timezone.utc).isoformat()]
 
         if message_received:
             updates.append("messages_received = messages_received + 1")
@@ -788,7 +788,7 @@ class Database:
             VALUES (?, ?, ?, ?)
             ON CONFLICT(contact_id) DO UPDATE SET {', '.join(updates)}
             """,
-            (contact_id, 1 if message_received else 0, 1 if message_sent else 0, datetime.utcnow().isoformat()),
+            (contact_id, 1 if message_received else 0, 1 if message_sent else 0, datetime.now(timezone.utc).isoformat()),
         )
 
         # Update reply rate
@@ -848,7 +848,7 @@ class Database:
                 updated_at = excluded.updated_at
             RETURNING id
             """,
-            (folder_id, title, is_monitored, datetime.utcnow().isoformat()),
+            (folder_id, title, is_monitored, datetime.now(timezone.utc).isoformat()),
         )
         row = await cursor.fetchone()
         await self._commit()
@@ -862,7 +862,7 @@ class Database:
             SET is_monitored = ?, updated_at = ?
             WHERE folder_id = ?
             """,
-            (monitored, datetime.utcnow().isoformat(), folder_id),
+            (monitored, datetime.now(timezone.utc).isoformat(), folder_id),
         )
         await self._commit()
 
@@ -953,7 +953,7 @@ class Database:
             SET status = ?, reviewed_at = ?
             WHERE id = ?
             """,
-            (status, datetime.utcnow().isoformat(), suggestion_id),
+            (status, datetime.now(timezone.utc).isoformat(), suggestion_id),
         )
         await self._commit()
 
