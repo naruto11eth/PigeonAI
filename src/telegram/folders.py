@@ -279,10 +279,40 @@ class FolderManager:
 
         for folder in monitored:
             folder_info = await self.get_folder_by_id(folder["folder_id"])
-            if folder_info:
-                # Check if dialog is in folder's include list
-                include_peers = folder_info.get("include_peers", [])
-                if abs(dialog_id) in [abs(p) for p in include_peers]:
+            if not folder_info:
+                continue
+
+            # Check explicit peer list
+            include_peers = folder_info.get("include_peers", [])
+            exclude_peers = folder_info.get("exclude_peers", [])
+
+            if abs(dialog_id) in [abs(p) for p in exclude_peers]:
+                continue
+
+            if abs(dialog_id) in [abs(p) for p in include_peers]:
+                return True
+
+            # Check type-based filters
+            try:
+                entity = await self._client.get_entity(dialog_id)
+            except Exception:
+                continue
+
+            from telethon.tl.types import User, Chat, Channel
+
+            if isinstance(entity, User):
+                if entity.bot and folder_info.get("include_bots"):
+                    return True
+                elif entity.contact and folder_info.get("include_contacts"):
+                    return True
+                elif not entity.contact and folder_info.get("include_non_contacts"):
+                    return True
+            elif isinstance(entity, Chat) and folder_info.get("include_groups"):
+                return True
+            elif isinstance(entity, Channel):
+                if entity.broadcast and folder_info.get("include_channels"):
+                    return True
+                elif not entity.broadcast and folder_info.get("include_groups"):
                     return True
 
         return False
