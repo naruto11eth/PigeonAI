@@ -1,7 +1,7 @@
 """Autonomous service for managing autonomous reply mode."""
 
 import asyncio
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional, Callable, Awaitable
 
 from src.config.autonomous_config import AutonomousConfig
@@ -38,7 +38,6 @@ class AutonomousService:
         self._running = False
         self._listener_task: Optional[asyncio.Task] = None
         self._processor_task: Optional[asyncio.Task] = None
-        self._learner_task: Optional[asyncio.Task] = None
 
         # Rate limiting state
         self._sends_this_hour: list[datetime] = []
@@ -88,7 +87,6 @@ class AutonomousService:
         # Start background tasks
         self._listener_task = asyncio.create_task(self._message_listener())
         self._processor_task = asyncio.create_task(self._suggestion_processor())
-        self._learner_task = asyncio.create_task(self._learning_updater())
 
         return True
 
@@ -109,8 +107,6 @@ class AutonomousService:
             self._listener_task.cancel()
         if self._processor_task:
             self._processor_task.cancel()
-        if self._learner_task:
-            self._learner_task.cancel()
 
         # Log stop
         await self._db.log_autonomous_action(
@@ -331,21 +327,6 @@ class AutonomousService:
 
         # 'e' for edit is handled by the caller
 
-    async def _learning_updater(self) -> None:
-        """Background task for updating learning data."""
-        while self._running:
-            try:
-                # Update learning every hour
-                await asyncio.sleep(3600)
-
-                # This would trigger style profile refresh
-                # The actual implementation depends on the continuous learner
-
-            except asyncio.CancelledError:
-                break
-            except Exception:
-                await asyncio.sleep(3600)
-
     def _can_send_now(self) -> bool:
         """Check if we can send now (rate limiting).
 
@@ -360,7 +341,7 @@ class AutonomousService:
 
         # Check minimum delay
         if self._last_send_time:
-            elapsed = (datetime.utcnow() - self._last_send_time).total_seconds()
+            elapsed = (datetime.now(timezone.utc) - self._last_send_time).total_seconds()
             if elapsed < self._config.min_delay_between_sends:
                 return False
 
@@ -368,11 +349,11 @@ class AutonomousService:
 
     def _record_send(self) -> None:
         """Record a send for rate limiting."""
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         self._sends_this_hour.append(now)
         self._last_send_time = now
 
     def _cleanup_send_tracking(self) -> None:
         """Clean up old send records."""
-        cutoff = datetime.utcnow() - timedelta(hours=1)
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=1)
         self._sends_this_hour = [t for t in self._sends_this_hour if t > cutoff]

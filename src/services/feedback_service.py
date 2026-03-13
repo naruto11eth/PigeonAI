@@ -1,7 +1,7 @@
 """Feedback service for tracking and learning from user feedback."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 from src.storage.database import Database
@@ -116,7 +116,7 @@ class FeedbackService:
         if (
             self._insights_cache
             and self._cache_timestamp
-            and (datetime.utcnow() - self._cache_timestamp).seconds < 300
+            and (datetime.now(timezone.utc) - self._cache_timestamp).seconds < 300
             and contact_id is None
         ):
             return self._insights_cache
@@ -187,7 +187,7 @@ class FeedbackService:
         # Cache if global query
         if contact_id is None:
             self._insights_cache = insight
-            self._cache_timestamp = datetime.utcnow()
+            self._cache_timestamp = datetime.now(timezone.utc)
 
         return insight
 

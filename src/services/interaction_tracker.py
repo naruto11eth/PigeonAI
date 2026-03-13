@@ -1,7 +1,7 @@
 """Interaction tracker for recording and analyzing interaction patterns."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 from src.storage.database import Database
@@ -42,7 +42,7 @@ class InteractionTracker:
         Args:
             contact_id: Contact ID
         """
-        self._last_message_times[contact_id] = datetime.utcnow()
+        self._last_message_times[contact_id] = datetime.now(timezone.utc)
         await self._db.update_interaction_patterns(
             contact_id=contact_id,
             message_received=True,
@@ -61,7 +61,7 @@ class InteractionTracker:
         """
         # Calculate response time if we have the last message time
         if response_time is None and contact_id in self._last_message_times:
-            delta = datetime.utcnow() - self._last_message_times[contact_id]
+            delta = datetime.now(timezone.utc) - self._last_message_times[contact_id]
             response_time = delta.total_seconds()
 
         await self._db.update_interaction_patterns(

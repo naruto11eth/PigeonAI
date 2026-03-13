@@ -1,7 +1,7 @@
 """Suggestion service for generating and managing reply suggestions."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional, Callable, Awaitable
 
 from src.ai.reply_generator import ReplyGenerator
@@ -124,7 +124,7 @@ class SuggestionService:
             draft_text=draft_text,
             confidence=confidence,
             status="pending",
-            created_at=datetime.utcnow().isoformat(),
+            created_at=datetime.now(timezone.utc).isoformat(),
         )
 
         return suggestion

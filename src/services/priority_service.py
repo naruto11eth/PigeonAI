@@ -1,7 +1,7 @@
 """Message prioritization service."""
 
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 
@@ -173,7 +173,7 @@ class PriorityScorer:
         if isinstance(sent_at, str):
             sent_at = datetime.fromisoformat(sent_at.replace("Z", "+00:00"))
 
-        now = datetime.now(sent_at.tzinfo) if sent_at.tzinfo else datetime.utcnow()
+        now = datetime.now(sent_at.tzinfo) if sent_at.tzinfo else datetime.now(timezone.utc)
         age = now - sent_at
 
         # Within 5 minutes: very fresh
