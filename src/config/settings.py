@@ -28,7 +28,7 @@ class Settings(BaseSettings):
         default="ollama",
         description="LLM provider: 'ollama', 'claude' (API key), or 'claude_oauth' (Pro/Max subscription)"
     )
-    ollama_model: str = Field(default="llama3.1:8b", description="Ollama model to use")
+    ollama_model: str = Field(default="qwen3.5:9b", description="Ollama model to use")
     ollama_host: str = Field(default="http://localhost:11434", description="Ollama server URL")
     claude_model: str = Field(default="claude-sonnet-4-20250514", description="Claude model to use")
     anthropic_api_key: Optional[str] = Field(default=None, description="Anthropic API key for Claude")
