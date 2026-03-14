@@ -216,15 +216,16 @@ async def check_llm(dashboard: Dashboard, settings: Settings):
         llm = OllamaClient(model=settings.ollama_model, host=settings.ollama_host)
 
         if await llm.is_available():
-            dashboard.log_info(f"Ollama model [{settings.ollama_model}] is ready")
+            dashboard.log_info(f"Ollama model ({settings.ollama_model}) is ready")
             return llm
 
+        model_name = settings.ollama_model.replace("[", "\\[")
         dashboard.console.print()
         dashboard.console.print(
-            f"[yellow]Ollama model [{settings.ollama_model}] not found[/yellow]\n"
+            f"[yellow]Ollama model ({model_name}) not found[/yellow]\n"
             "To install Ollama and download the model:\n"
             "1. Install Ollama: [link=https://ollama.com]ollama.com[/link]\n"
-            f"2. Run: [cyan]ollama pull {settings.ollama_model}[/cyan]\n"
+            f"2. Run: [cyan]ollama pull {model_name}[/cyan]\n"
         )
 
         if dashboard.confirm("Would you like to try pulling the model now?"):
@@ -289,6 +290,21 @@ class MenuController:
             return count
         except Exception:
             return 0
+
+    def _get_db_size(self) -> str:
+        """Get human-readable database file size."""
+        try:
+            size_bytes = self.settings.database_path.stat().st_size
+            if size_bytes < 1024:
+                return f"{size_bytes}B"
+            elif size_bytes < 1024 * 1024:
+                return f"{size_bytes / 1024:.0f}KB"
+            elif size_bytes < 1024 * 1024 * 1024:
+                return f"{size_bytes / (1024 * 1024):.1f}MB"
+            else:
+                return f"{size_bytes / (1024 * 1024 * 1024):.2f}GB"
+        except (OSError, AttributeError):
+            return "N/A"
 
     # ============ Suggestion handlers ============
 
@@ -888,9 +904,26 @@ class MenuController:
 
     # ============ Main menu ============
 
+    async def _background_sync(self) -> None:
+        """Background task that syncs messages periodically."""
+        sync_interval = 1200  # 20 minutes
+        while self._running:
+            try:
+                await asyncio.sleep(sync_interval)
+                if not self._running:
+                    break
+                await self.handler.sync_all_chats(limit_per_chat=50, max_chats=30)
+            except asyncio.CancelledError:
+                break
+            except Exception:
+                pass  # Sync failure shouldn't crash the app
+
     async def run(self) -> None:
         """Run the main menu loop."""
         self._running = True
+
+        # Start background sync
+        sync_task = asyncio.create_task(self._background_sync())
 
         # Update cached suggestion count
         self._cached_suggestion_count = await self._async_get_suggestion_count()
@@ -939,8 +972,11 @@ class MenuController:
                 ),
             ]
 
+            db_size = self._get_db_size()
+
             config = MenuConfig(
                 title="PigeonAI",
+                subtitle=f"DB: {db_size}",
                 badge_count=suggestion_count,
             )
 
@@ -961,6 +997,13 @@ class MenuController:
             except KeyboardInterrupt:
                 if self._confirm_quit():
                     break
+
+        # Clean up background sync
+        sync_task.cancel()
+        try:
+            await sync_task
+        except asyncio.CancelledError:
+            pass
 
     def _confirm_quit(self) -> bool:
         """Confirm quit."""
