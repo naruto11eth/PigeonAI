@@ -77,6 +77,9 @@ logs/
 .DS_Store
 Thumbs.db
 
+# Claude Code memory
+PigeonAI-memory/
+
 # Secrets
 secrets/
 *.key
