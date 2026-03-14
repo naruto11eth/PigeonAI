@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     )
 
     # Storage settings
-    max_messages_stored: int = Field(default=10000, description="Max messages in database")
+    max_messages_stored: int = Field(default=1000000, description="Max messages in database")
     message_retention_days: int = Field(default=90, description="Days to keep messages")
     data_dir: Path = Field(default=Path("data"), description="Directory for data storage")
 

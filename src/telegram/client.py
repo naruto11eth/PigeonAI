@@ -63,17 +63,22 @@ class TelegramAssistant:
         """Get the current user."""
         return await self.client.get_me()
 
-    async def get_dialogs(self, limit: int = 100) -> list[dict]:
+    async def get_dialogs(self, limit: int = 100, include_archived: bool = False) -> list[dict]:
         """Get list of all conversations (dialogs).
 
         Args:
             limit: Maximum number of dialogs to fetch
+            include_archived: Whether to include archived chats
 
         Returns:
             List of dialog information dicts
         """
         dialogs = []
         async for dialog in self.client.iter_dialogs(limit=limit):
+            # Skip archived chats unless explicitly requested
+            if not include_archived and dialog.archived:
+                continue
+
             entity = dialog.entity
             dialog_info = {
                 "id": dialog.id,
@@ -83,6 +88,7 @@ class TelegramAssistant:
                 "is_user": isinstance(entity, User),
                 "is_group": isinstance(entity, Chat),
                 "is_channel": isinstance(entity, Channel),
+                "is_archived": dialog.archived,
             }
 
             if isinstance(entity, User):
