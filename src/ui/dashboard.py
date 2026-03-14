@@ -197,15 +197,19 @@ class Dashboard:
 
     def prompt_input(self, prompt: str) -> str:
         """Prompt for user input."""
-        return self.console.input(f"[cyan]{prompt}[/cyan] ")
+        self.console.print(f"[cyan]{prompt}[/cyan] ", end="")
+        return input()
 
     def prompt_password(self, prompt: str) -> str:
         """Prompt for password input (hidden)."""
-        return self.console.input(f"[cyan]{prompt}[/cyan] ", password=True)
+        import getpass
+        self.console.print(f"[cyan]{prompt}[/cyan] ", end="")
+        return getpass.getpass("")
 
     def confirm(self, prompt: str) -> bool:
         """Prompt for yes/no confirmation."""
-        response = self.console.input(f"[cyan]{prompt} (y/n)[/cyan] ")
+        self.console.print(f"[cyan]{prompt} (y/n)[/cyan] ", end="")
+        response = input()
         return response.lower().strip() in ("y", "yes")
 
     def print_help(self) -> None:
@@ -342,14 +346,20 @@ class Dashboard:
             self.console.print("[dim]No pending suggestions[/dim]")
             return
 
+        from rich.markup import escape
+
         for suggestion in suggestions[:10]:
             confidence = suggestion.get("confidence", 0)
             conf_color = "green" if confidence >= 0.85 else "yellow" if confidence >= 0.7 else "red"
 
+            original = escape(str(suggestion.get("original_message", ""))[:80])
+            draft = escape(str(suggestion.get("draft_text", ""))[:100])
+            contact = escape(str(suggestion.get("contact_name", "Unknown")))
+
             panel = Panel(
-                f"[bold]Original:[/bold] {suggestion.get('original_message', '')[:80]}\n\n"
-                f"[bold]Draft:[/bold] {suggestion.get('draft_text', '')[:100]}",
-                title=f"[cyan]{suggestion.get('contact_name', 'Unknown')}[/cyan] "
+                f"[bold]Original:[/bold] {original}\n\n"
+                f"[bold]Draft:[/bold] {draft}",
+                title=f"[cyan]{contact}[/cyan] "
                       f"[{conf_color}]({confidence:.0%})[/{conf_color}] "
                       f"[dim]ID: {suggestion.get('id')}[/dim]",
                 border_style="blue",
