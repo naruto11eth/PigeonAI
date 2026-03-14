@@ -33,7 +33,16 @@ def read_key() -> str | KeyCode:
         Character or KeyCode for special keys.
     """
     fd = sys.stdin.fileno()
-    old_settings = termios.tcgetattr(fd)
+    try:
+        old_settings = termios.tcgetattr(fd)
+    except termios.error:
+        # Fallback for non-TTY environments (pipes, some IDE terminals)
+        ch = sys.stdin.read(1)
+        if not ch:
+            raise KeyboardInterrupt
+        if ch == "\r" or ch == "\n":
+            return KeyCode.ENTER
+        return ch
     try:
         tty.setraw(fd)
         ch = sys.stdin.read(1)
@@ -411,15 +420,21 @@ class SuggestionPopup:
         Returns:
             User action: 'a' (approve), 'e' (edit), 'r' (reject), 'i' (ignore), 'm' (menu)
         """
+        from rich.markup import escape
+
         confidence = suggestion.get("confidence", 0)
         conf_color = "green" if confidence >= 0.85 else "yellow" if confidence >= 0.7 else "red"
 
+        contact = escape(str(suggestion.get("contact_name", "Unknown")))
+        original = escape(str(suggestion.get("original_message", ""))[:50])
+        draft = escape(str(suggestion.get("draft_text", ""))[:60])
+
         lines = [
-            f"  [bold]From:[/bold] {suggestion.get('contact_name', 'Unknown')} (Personal)",
-            f"  [dim]\"{suggestion.get('original_message', '')[:50]}\"[/dim]",
+            f"  [bold]From:[/bold] {contact} (Personal)",
+            f"  [dim]\"{original}\"[/dim]",
             "",
             f"  [bold]Draft[/bold] [{conf_color}]({confidence:.0%})[/{conf_color}]: "
-            f"\"{suggestion.get('draft_text', '')[:60]}\"",
+            f"\"{draft}\"",
             "",
             "  [cyan][a][/cyan] Approve  [cyan][e][/cyan] Edit  [cyan][r][/cyan] Reject",
             "  [cyan][i][/cyan] Ignore   [cyan][m][/cyan] Menu",
