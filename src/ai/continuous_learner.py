@@ -20,7 +20,7 @@ class LearningExample:
     was_approved: bool = False
     was_edited: bool = False
     contact_name: Optional[str] = None
-    timestamp: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    timestamp: datetime = field(default_factory=datetime.utcnow)
 
 
 class ContinuousLearner:
@@ -216,7 +216,7 @@ class ContinuousLearner:
         )
 
         self._enhanced_profile = profile
-        self._profile_timestamp = datetime.now(timezone.utc)
+        self._profile_timestamp = datetime.utcnow()
 
         return profile
 
@@ -325,7 +325,7 @@ Output ONLY the patterns as a bullet list, nothing else."""
             "learned_patterns": self._learned_patterns,
             "avg_response_length": avg_length,
             "profile_age": (
-                (datetime.now(timezone.utc) - self._profile_timestamp).total_seconds() / 3600
+                (datetime.utcnow() - self._profile_timestamp).total_seconds() / 3600
                 if self._profile_timestamp
                 else None
             ),
@@ -341,5 +341,5 @@ Output ONLY the patterns as a bullet list, nothing else."""
             return True
 
         # Refresh if older than 24 hours
-        age = datetime.now(timezone.utc) - self._profile_timestamp
+        age = datetime.utcnow() - self._profile_timestamp
         return age > timedelta(hours=24)

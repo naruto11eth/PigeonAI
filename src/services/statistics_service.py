@@ -65,7 +65,7 @@ class StatisticsService:
         history = await self._db.get_sync_history(limit=100)
 
         # Filter by date
-        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+        cutoff = datetime.utcnow() - timedelta(days=days)
         recent = [
             h for h in history
             if h.get("started_at") and datetime.fromisoformat(h["started_at"]) > cutoff

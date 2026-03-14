@@ -341,7 +341,7 @@ class AutonomousService:
 
         # Check minimum delay
         if self._last_send_time:
-            elapsed = (datetime.now(timezone.utc) - self._last_send_time).total_seconds()
+            elapsed = (datetime.utcnow() - self._last_send_time).total_seconds()
             if elapsed < self._config.min_delay_between_sends:
                 return False
 
@@ -349,11 +349,11 @@ class AutonomousService:
 
     def _record_send(self) -> None:
         """Record a send for rate limiting."""
-        now = datetime.now(timezone.utc)
+        now = datetime.utcnow()
         self._sends_this_hour.append(now)
         self._last_send_time = now
 
     def _cleanup_send_tracking(self) -> None:
         """Clean up old send records."""
-        cutoff = datetime.now(timezone.utc) - timedelta(hours=1)
+        cutoff = datetime.utcnow() - timedelta(hours=1)
         self._sends_this_hour = [t for t in self._sends_this_hour if t > cutoff]

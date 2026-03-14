@@ -124,7 +124,7 @@ class SuggestionService:
             draft_text=draft_text,
             confidence=confidence,
             status="pending",
-            created_at=datetime.now(timezone.utc).isoformat(),
+            created_at=datetime.utcnow().isoformat(),
         )
 
         return suggestion

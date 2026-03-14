@@ -173,7 +173,7 @@ class PriorityScorer:
         if isinstance(sent_at, str):
             sent_at = datetime.fromisoformat(sent_at.replace("Z", "+00:00"))
 
-        now = datetime.now(sent_at.tzinfo) if sent_at.tzinfo else datetime.now(timezone.utc)
+        now = datetime.now(sent_at.tzinfo) if sent_at.tzinfo else datetime.utcnow()
         age = now - sent_at
 
         # Within 5 minutes: very fresh
