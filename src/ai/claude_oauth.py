@@ -115,21 +115,34 @@ class ClaudeOAuthClient:
         return code_verifier, code_challenge
 
     def _load_tokens(self) -> Optional[OAuthTokens]:
-        """Load tokens from storage."""
-        if not self.token_path.exists():
-            return None
-
+        """Load tokens from system keyring."""
         try:
-            data = json.loads(self.token_path.read_text())
-            return OAuthTokens.from_dict(data)
+            import keyring
+            data_str = keyring.get_password("pigeonai", "claude_oauth_tokens")
+            if not data_str:
+                # Migration: check old file-based storage
+                if self.token_path.exists():
+                    data_str = self.token_path.read_text()
+                    # Migrate to keyring and delete file
+                    tokens = OAuthTokens.from_dict(json.loads(data_str))
+                    self._save_tokens(tokens)
+                    self.token_path.unlink()
+                    return tokens
+                return None
+            return OAuthTokens.from_dict(json.loads(data_str))
         except Exception:
             return None
 
     def _save_tokens(self, tokens: OAuthTokens):
-        """Save tokens to storage."""
-        self.token_path.write_text(json.dumps(tokens.to_dict(), indent=2))
-        # Secure the file (readable only by owner)
-        os.chmod(self.token_path, 0o600)
+        """Save tokens to system keyring."""
+        try:
+            import keyring
+            keyring.set_password(
+                "pigeonai", "claude_oauth_tokens",
+                json.dumps(tokens.to_dict()),
+            )
+        except Exception:
+            pass
 
     async def authenticate(self, force: bool = False) -> OAuthTokens:
         """Authenticate with Claude OAuth.
@@ -399,7 +412,12 @@ class ClaudeOAuthClient:
 
     def logout(self):
         """Clear stored OAuth tokens."""
+        try:
+            import keyring
+            keyring.delete_password("pigeonai", "claude_oauth_tokens")
+        except Exception:
+            pass
+        # Clean up legacy file if it exists
         if self.token_path.exists():
             self.token_path.unlink()
         self._tokens = None
-        print("Logged out. OAuth tokens cleared.")
