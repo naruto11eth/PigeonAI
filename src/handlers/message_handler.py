@@ -362,9 +362,40 @@ class MessageHandler:
             reply_id=reply_id,
         )
 
+    async def handle_outgoing_message(self, message: dict, chat_info: dict) -> None:
+        """Handle an outgoing message sent by the user.
+
+        Stores the message for style learning. Skips messages that were
+        already stored by auto-send to avoid duplicates.
+        """
+        if not message.get("text"):
+            return
+
+        try:
+            contact_id = await self.db.upsert_contact(
+                telegram_id=str(chat_info["id"]),
+                name=chat_info.get("name", "Unknown"),
+                is_group=chat_info.get("is_group", False),
+                is_channel=chat_info.get("is_channel", False),
+            )
+
+            await self.db.store_message(
+                telegram_msg_id=str(message["id"]),
+                contact_id=contact_id,
+                text=message["text"],
+                is_outgoing=True,
+                sent_at=message.get("date", datetime.utcnow()),
+                sender_name="You",
+            )
+        except Exception:
+            pass  # Outgoing capture is best-effort, don't crash
+
     async def start_listening(self) -> None:
-        """Start listening for new messages."""
-        await self.telegram.listen_for_messages(self.handle_incoming_message)
+        """Start listening for new messages (incoming and outgoing)."""
+        await self.telegram.listen_for_messages(
+            self.handle_incoming_message,
+            outgoing_callback=self.handle_outgoing_message,
+        )
 
     async def sync_messages(
         self,

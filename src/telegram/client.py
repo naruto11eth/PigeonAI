@@ -245,22 +245,23 @@ class TelegramAssistant:
             "reply_to_msg_id": msg.reply_to_msg_id if msg.reply_to else None,
         }
 
-    async def listen_for_messages(self, callback):
-        """Listen for new incoming messages.
+    async def listen_for_messages(self, callback, outgoing_callback=None):
+        """Listen for new messages (incoming and optionally outgoing).
 
         Args:
-            callback: Async function to call for each new message
+            callback: Async function for incoming messages
                       Signature: async def callback(message: dict, chat_info: dict)
+            outgoing_callback: Optional async function for outgoing messages
+                               Signature: async def callback(message: dict, chat_info: dict)
         """
         from telethon import events
 
         @self.client.on(events.NewMessage(incoming=True))
-        async def handler(event):
+        async def incoming_handler(event):
             msg = event.message
             if not msg.text:
                 return
 
-            # Get chat info
             chat = await event.get_chat()
             chat_info = {
                 "id": chat.id,
@@ -273,6 +274,26 @@ class TelegramAssistant:
 
             message_dict = self._message_to_dict(msg)
             await callback(message_dict, chat_info)
+
+        if outgoing_callback:
+            @self.client.on(events.NewMessage(outgoing=True))
+            async def outgoing_handler(event):
+                msg = event.message
+                if not msg.text:
+                    return
+
+                chat = await event.get_chat()
+                chat_info = {
+                    "id": chat.id,
+                    "name": getattr(chat, "title", None)
+                    or getattr(chat, "first_name", "Unknown"),
+                    "is_user": isinstance(chat, User),
+                    "is_group": isinstance(chat, Chat),
+                    "is_channel": isinstance(chat, Channel),
+                }
+
+                message_dict = self._message_to_dict(msg)
+                await outgoing_callback(message_dict, chat_info)
 
         # Keep listening
         await self.client.run_until_disconnected()
