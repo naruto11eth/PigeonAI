@@ -269,6 +269,13 @@ class MenuController:
 
         self._running = False
         self._suggestion_popup = SuggestionPopup(dashboard.console)
+        self._pending_notifications: asyncio.Queue = asyncio.Queue()
+
+        # Wire suggestion notification callback
+        if hasattr(handler, 'suggestion_service') and handler.suggestion_service:
+            handler.suggestion_service.set_callbacks(
+                on_suggestion=self._on_new_suggestion,
+            )
 
     def _get_suggestion_count(self) -> int:
         """Get pending suggestion count (sync wrapper)."""
@@ -290,6 +297,23 @@ class MenuController:
             return count
         except Exception:
             return 0
+
+    async def _on_new_suggestion(self, suggestion) -> None:
+        """Called when a new suggestion is created. Queues it for popup."""
+        await self._pending_notifications.put(suggestion)
+
+    async def _check_notifications(self) -> None:
+        """Check for pending suggestion notifications and show popups."""
+        while not self._pending_notifications.empty():
+            try:
+                suggestion = self._pending_notifications.get_nowait()
+                remaining = self._pending_notifications.qsize()
+
+                self.dashboard.console.clear()
+                action = self._suggestion_popup.show(suggestion.to_dict(), remaining)
+                await self._handle_suggestion_action(suggestion, action)
+            except asyncio.QueueEmpty:
+                break
 
     def _get_db_size(self) -> str:
         """Get human-readable database file size."""
@@ -929,6 +953,9 @@ class MenuController:
         self._cached_suggestion_count = await self._async_get_suggestion_count()
 
         while self._running:
+            # Check for pending suggestion notifications
+            await self._check_notifications()
+
             # Build main menu items
             suggestion_count = await self._async_get_suggestion_count()
 
