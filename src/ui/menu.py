@@ -2,6 +2,7 @@
 
 import asyncio
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, Callable, Optional
 
 from rich.console import Console
@@ -9,6 +10,12 @@ from rich.panel import Panel
 from rich.text import Text
 
 from src.ui.components import BoxDrawer, KeyCode, MenuItem, read_key
+
+
+async def async_read_key() -> str | KeyCode:
+    """Non-blocking read_key that doesn't freeze the asyncio event loop."""
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(None, read_key)
 
 
 @dataclass
@@ -140,7 +147,7 @@ class Menu:
             self.console.clear()
             self.render()
 
-            key = read_key()
+            key = await async_read_key()
 
             if key in ("q", "Q", KeyCode.ESCAPE):
                 self._running = False
@@ -204,7 +211,7 @@ class SubMenu(Menu):
             self.console.clear()
             self.render()
 
-            key = read_key()
+            key = await async_read_key()
 
             if key in ("q", "Q", KeyCode.ESCAPE, "b", "B"):
                 return None
@@ -285,7 +292,7 @@ class SearchMenu:
             self.console.clear()
             self.render()
 
-            key = read_key()
+            key = await async_read_key()
 
             if key == KeyCode.ESCAPE:
                 return None

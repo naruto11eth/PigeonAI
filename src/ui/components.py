@@ -410,7 +410,7 @@ class SuggestionPopup:
         """
         self.console = console
 
-    def show(self, suggestion: dict, remaining: int = 0) -> str:
+    async def show(self, suggestion: dict, remaining: int = 0) -> str:
         """Show suggestion popup and get user action.
 
         Args:
@@ -454,8 +454,10 @@ class SuggestionPopup:
             self.console.print(f"  [dim]💬 {remaining} more suggestion(s) waiting...[/dim]")
 
         # Get user input
+        import asyncio
+        loop = asyncio.get_running_loop()
         while True:
-            key = read_key()
+            key = await loop.run_in_executor(None, read_key)
 
             if isinstance(key, str):
                 if key.lower() in ("a", "e", "r", "i", "m"):

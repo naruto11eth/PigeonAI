@@ -64,6 +64,7 @@ from src.ui.components import (
     read_key,
     KeyCode,
 )
+from src.ui.menu import async_read_key
 from src.ui.onboarding import OnboardingWizard, OnboardingResult
 from src.ui.voice import VoiceModeUI, VoiceConfig, VoiceMode
 
@@ -314,7 +315,7 @@ class MenuController:
                 remaining = self._pending_notifications.qsize()
 
                 self.dashboard.console.clear()
-                action = self._suggestion_popup.show(suggestion.to_dict(), remaining)
+                action = await self._suggestion_popup.show(suggestion.to_dict(), remaining)
                 await self._handle_suggestion_action(suggestion, action)
             except asyncio.QueueEmpty:
                 break
@@ -360,7 +361,7 @@ class MenuController:
         self.dashboard.print_suggestions([s.to_dict() for s in suggestions])
 
         self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
-        read_key()
+        await async_read_key()
 
     async def _approve_next_suggestion(self) -> None:
         """Approve the next pending suggestion, then show next one."""
@@ -371,14 +372,14 @@ class MenuController:
                 self.dashboard.console.clear()
                 self.dashboard.console.print("[dim]No more pending suggestions[/dim]")
                 self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
-                read_key()
+                await async_read_key()
                 return
 
             suggestion = suggestions[0]
             remaining = len(suggestions) - 1
 
             self.dashboard.console.clear()
-            action = self._suggestion_popup.show(suggestion.to_dict(), remaining)
+            action = await self._suggestion_popup.show(suggestion.to_dict(), remaining)
 
             if action == "m":
                 # Return to menu
@@ -438,7 +439,7 @@ class MenuController:
             self.dashboard.console.clear()
             self.dashboard.console.print("[dim]No pending suggestions[/dim]")
             self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
-            read_key()
+            await async_read_key()
             return
 
         self.dashboard.console.clear()
@@ -447,7 +448,7 @@ class MenuController:
         self.dashboard.console.print("[cyan][2][/cyan] Reject all low-confidence (<70%)")
         self.dashboard.console.print("[cyan][b][/cyan] Back\n")
 
-        key = read_key()
+        key = await async_read_key()
 
         if key == "1":
             count = 0
@@ -501,7 +502,7 @@ class MenuController:
             auto_reply=self.settings.auto_reply_enabled,
         )
         self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
-        read_key()
+        await async_read_key()
 
     async def _show_stats(self) -> None:
         """Show overview stats."""
@@ -509,7 +510,7 @@ class MenuController:
         overview = await self.stats_service.get_overview_stats()
         self.dashboard.print_overview_stats(overview)
         self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
-        read_key()
+        await async_read_key()
 
     async def _show_style(self) -> None:
         """Show style profile."""
@@ -517,7 +518,7 @@ class MenuController:
         style_stats = await self.stats_service.get_style_stats()
         self.dashboard.print_style_stats(style_stats)
         self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
-        read_key()
+        await async_read_key()
 
     async def _show_sync_history(self) -> None:
         """Show sync history."""
@@ -525,7 +526,7 @@ class MenuController:
         sync_stats = await self.stats_service.get_sync_stats()
         self.dashboard.print_sync_history(sync_stats.get("history", []))
         self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
-        read_key()
+        await async_read_key()
 
     # ============ Contacts handlers ============
 
@@ -553,7 +554,7 @@ class MenuController:
         contacts = await self.db.get_contacts_with_stats()
         self.dashboard.print_contacts(contacts)
         self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
-        read_key()
+        await async_read_key()
 
     async def _manage_vips(self) -> None:
         """Manage VIP contacts."""
@@ -563,7 +564,7 @@ class MenuController:
         if not contacts:
             self.dashboard.console.print("[dim]No contacts found[/dim]")
             self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
-            read_key()
+            await async_read_key()
             return
 
         # Build selection list
@@ -617,7 +618,7 @@ class MenuController:
         if not contacts:
             self.dashboard.console.print("[dim]No contacts found[/dim]")
             self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
-            read_key()
+            await async_read_key()
             return
 
         # Build selection list - selected = muted
@@ -673,7 +674,7 @@ class MenuController:
         if not folders:
             self.dashboard.console.print("[dim]No folders found[/dim]")
             self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
-            read_key()
+            await async_read_key()
             return
 
         # Merge with DB info
@@ -805,7 +806,7 @@ class MenuController:
 
         self.dashboard.console.print("\n[dim]Configure in .env file[/dim]")
         self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
-        read_key()
+        await async_read_key()
 
     async def _voice_settings(self) -> None:
         """Voice settings."""
@@ -819,7 +820,7 @@ class MenuController:
         self.dashboard.console.print("\n[cyan][1][/cyan] Toggle mode")
         self.dashboard.console.print("[cyan][b][/cyan] Back\n")
 
-        key = read_key()
+        key = await async_read_key()
 
         if key == "1":
             self.settings.voice_push_to_talk = not self.settings.voice_push_to_talk
@@ -851,7 +852,7 @@ class MenuController:
             elif result.command == VoiceCommand.CUSTOM and result.text:
                 self.dashboard.console.print(f"\n[dim]Transcribed: {result.text}[/dim]")
                 self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
-                read_key()
+                await async_read_key()
 
     # ============ Autonomous handlers ============
 
@@ -907,7 +908,7 @@ class MenuController:
         self.dashboard.console.print(f"Pending suggestions: {status['pending_suggestions']}")
 
         self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
-        read_key()
+        await async_read_key()
 
     async def _view_autonomous_logs(self) -> None:
         """View autonomous logs."""
@@ -915,7 +916,7 @@ class MenuController:
         logs = await self.db.get_autonomous_logs(limit=20)
         self.dashboard.print_autonomous_logs(logs)
         self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
-        read_key()
+        await async_read_key()
 
     async def _configure_autonomous(self) -> None:
         """Configure autonomous mode."""
@@ -928,7 +929,7 @@ class MenuController:
 
         self.dashboard.console.print("\n[dim]Edit via 'autonomous config <key> <value>'[/dim]")
         self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
-        read_key()
+        await async_read_key()
 
     # ============ Main menu ============
 
@@ -1030,7 +1031,7 @@ class MenuController:
                 result = await menu.run()
 
                 if result is None:
-                    if self._confirm_quit():
+                    if await self._confirm_quit():
                         break
                     continue
                 elif result.key == "?":
@@ -1039,7 +1040,7 @@ class MenuController:
                     await result.action()
 
             except KeyboardInterrupt:
-                if self._confirm_quit():
+                if await self._confirm_quit():
                     break
 
         # Clean up background sync
@@ -1049,10 +1050,10 @@ class MenuController:
         except asyncio.CancelledError:
             pass
 
-    def _confirm_quit(self) -> bool:
+    async def _confirm_quit(self) -> bool:
         """Confirm quit."""
         self.dashboard.console.print("\n[cyan]Exit PigeonAI? (y/n)[/cyan] ", end="")
-        key = read_key()
+        key = await async_read_key()
         self.dashboard.console.print()
         return key in ("y", "Y", KeyCode.ENTER)
 
@@ -1087,7 +1088,7 @@ class MenuController:
             Panel(help_text, title="Help", border_style="blue", width=50)
         )
         self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
-        read_key()
+        await async_read_key()
 
 
 async def run_interactive(
