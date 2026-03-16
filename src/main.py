@@ -1,11 +1,15 @@
 """Main entry point for PigeonAI."""
 
 import asyncio
+import logging
 import sys
 from pathlib import Path
 
 import click
 from dotenv import load_dotenv
+
+# Suppress noisy Telethon warnings about old messages
+logging.getLogger("telethon").setLevel(logging.ERROR)
 
 from src.config.settings import get_settings, Settings
 from src.storage.credentials import CredentialManager
