@@ -936,11 +936,17 @@ class MenuController:
                 await asyncio.sleep(sync_interval)
                 if not self._running:
                     break
-                await self.handler.sync_all_chats(limit_per_chat=50, max_chats=30)
+                sync_id = await self.db.start_sync("background", None)
+                results = await self.handler.sync_all_chats(limit_per_chat=50, max_chats=30)
+                await self.db.complete_sync(
+                    sync_id,
+                    results.get("chats_synced", 0),
+                    results.get("total_messages", 0),
+                )
             except asyncio.CancelledError:
                 break
             except Exception:
-                pass  # Sync failure shouldn't crash the app
+                pass
 
     async def run(self) -> None:
         """Run the main menu loop."""
