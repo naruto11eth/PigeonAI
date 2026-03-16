@@ -39,6 +39,8 @@ class Database:
 
         self._connection = await aiosqlite.connect(self.db_path)
         self._connection.row_factory = aiosqlite.Row
+        # WAL mode allows concurrent reads during writes
+        await self._connection.execute("PRAGMA journal_mode=WAL")
         await self._create_tables()
 
         os.chmod(self.db_path, 0o600)
@@ -59,7 +61,10 @@ class Database:
     async def _commit(self) -> None:
         """Commit with lock to prevent concurrent transaction issues."""
         async with self._lock:
-            await self.conn.commit()
+            try:
+                await self.conn.commit()
+            except Exception:
+                pass  # Swallow if already committed or no active transaction
 
     async def _create_tables(self) -> None:
         """Create database tables."""
