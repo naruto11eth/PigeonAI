@@ -196,6 +196,14 @@ class MessageHandler:
         Returns:
             Tuple of (reply, confidence) if reply generated, None otherwise
         """
+        # Check if chat is in a monitored folder — skip entirely if not
+        if self.folder_manager:
+            monitored_folders = await self.db.get_monitored_folders()
+            if monitored_folders:
+                is_monitored = await self.folder_manager.is_dialog_monitored(chat_info["id"])
+                if not is_monitored:
+                    return None
+
         # Store contact and message
         contact_id = await self.db.upsert_contact(
             telegram_id=str(chat_info["id"]),
@@ -204,11 +212,9 @@ class MessageHandler:
             is_channel=chat_info.get("is_channel", False),
         )
 
-        # Calculate priority
         contact = await self.db.get_contact(str(chat_info["id"]))
         priority = self.priority_scorer.calculate_priority(message, contact)
 
-        # Store message
         msg_id = await self.db.store_message(
             telegram_msg_id=str(message["id"]),
             contact_id=contact_id,
@@ -219,25 +225,14 @@ class MessageHandler:
             priority_score=priority,
         )
 
-        # Notify callback
         if self._on_message_callback:
             await self._on_message_callback(message, chat_info)
 
-        # Check if we should auto-reply
         if not self.settings.auto_reply_enabled:
             return None
 
-        # Check contact settings (muted contacts)
         if contact and not contact.get("auto_reply_enabled", True):
             return None
-
-        # Check if chat is in a monitored folder (if folder monitoring is enabled)
-        if self.folder_manager:
-            monitored_folders = await self.db.get_monitored_folders()
-            if monitored_folders:  # Only filter if user has set up monitored folders
-                is_monitored = await self.folder_manager.is_dialog_monitored(chat_info["id"])
-                if not is_monitored:
-                    return None  # Skip chats not in monitored folders
 
         # Get conversation context
         conversation = await self.db.get_recent_conversation(
