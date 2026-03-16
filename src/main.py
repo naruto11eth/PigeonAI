@@ -931,6 +931,124 @@ class MenuController:
         self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
         await async_read_key()
 
+    # ============ Summary ============
+
+    async def _handle_summary(self) -> None:
+        """Generate a summary of unread chats needing attention."""
+        self.dashboard.console.clear()
+        self.dashboard.console.print("[dim]Fetching unread chats...[/dim]\n")
+
+        try:
+            dialogs = await self.handler.telegram.get_dialogs(limit=50)
+        except Exception as e:
+            self.dashboard.log_error(f"Failed to fetch dialogs: {e}")
+            await async_read_key()
+            return
+
+        # Filter to unread chats in monitored folders
+        unread_chats = []
+        for d in dialogs:
+            if d.get("unread_count", 0) == 0:
+                continue
+            # Check if monitored
+            if self.folder_manager:
+                monitored = await self.db.get_monitored_folders()
+                if monitored:
+                    is_mon = await self.folder_manager.is_dialog_monitored(d["id"])
+                    if not is_mon:
+                        continue
+            unread_chats.append(d)
+
+        if not unread_chats:
+            self.dashboard.console.print("[green]All caught up! No unread messages.[/green]")
+            self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
+            await async_read_key()
+            return
+
+        # Sort by unread count (most unread first)
+        unread_chats.sort(key=lambda x: x.get("unread_count", 0), reverse=True)
+
+        # Fetch recent messages from each unread chat for LLM summary
+        chat_summaries = []
+        for chat in unread_chats[:10]:
+            try:
+                messages = await self.handler.telegram.get_messages(
+                    chat["id"], limit=chat.get("unread_count", 5)
+                )
+                # Only include text messages
+                texts = [m["text"] for m in messages if m.get("text")][:10]
+                if texts:
+                    chat_summaries.append({
+                        "name": chat["name"],
+                        "unread": chat["unread_count"],
+                        "messages": texts,
+                    })
+            except Exception:
+                chat_summaries.append({
+                    "name": chat["name"],
+                    "unread": chat["unread_count"],
+                    "messages": [],
+                })
+
+        # Generate LLM summary if available
+        if self.handler.llm and chat_summaries:
+            self.dashboard.console.print("[dim]Generating summary...[/dim]\n")
+
+            summary_prompt = "Summarize these unread Telegram chats. For each, say WHO it's from, WHAT they want, and if it NEEDS a reply. Be brief (1-2 lines per chat).\n\n"
+            for cs in chat_summaries:
+                summary_prompt += f"--- {cs['name']} ({cs['unread']} unread) ---\n"
+                for msg in cs["messages"][:5]:
+                    summary_prompt += f"  {msg[:200]}\n"
+                summary_prompt += "\n"
+
+            try:
+                summary = await self.handler.llm.generate(
+                    prompt=summary_prompt,
+                    system="You are a concise assistant summarizing Telegram messages. Use bullet points. Flag anything urgent.",
+                    temperature=0.3,
+                    max_tokens=500,
+                )
+
+                from rich.panel import Panel
+                from rich.markup import escape
+
+                self.dashboard.console.print(
+                    Panel(
+                        escape(summary),
+                        title=f"[bold]Unread Summary ({len(chat_summaries)} chats)[/bold]",
+                        border_style="cyan",
+                        width=70,
+                    )
+                )
+            except Exception as e:
+                self.dashboard.log_error(f"LLM summary failed: {e}")
+                self._print_basic_summary(chat_summaries)
+        else:
+            self._print_basic_summary(chat_summaries)
+
+        self.dashboard.console.print("\n[dim]Press any key to continue...[/dim]")
+        await async_read_key()
+
+    def _print_basic_summary(self, chat_summaries: list[dict]) -> None:
+        """Print basic summary without LLM."""
+        from rich.table import Table
+        from rich.markup import escape
+
+        table = Table(title="Unread Chats", border_style="cyan")
+        table.add_column("Chat", style="cyan", width=25)
+        table.add_column("Unread", justify="right", width=8)
+        table.add_column("Latest Message", width=40)
+
+        for cs in chat_summaries:
+            latest = cs["messages"][0][:40] if cs["messages"] else "[dim]no text[/dim]"
+            table.add_row(
+                escape(cs["name"]),
+                str(cs["unread"]),
+                escape(latest),
+            )
+
+        self.dashboard.console.print(table)
+
     # ============ Main menu ============
 
     async def _background_sync(self) -> None:
@@ -1015,6 +1133,12 @@ class MenuController:
                     icon="🤖",
                     action=self._handle_autonomous_menu,
                 ),
+                MenuItem(
+                    label="Summary",
+                    key="7",
+                    icon="📋",
+                    action=self._handle_summary,
+                ),
             ]
 
             db_size = self._get_db_size()
@@ -1064,7 +1188,7 @@ class MenuController:
         help_text = """
 [bold]Navigation[/bold]
   [cyan]Arrow keys[/cyan]  Navigate menu items
-  [cyan]1-6[/cyan]         Direct selection
+  [cyan]1-7[/cyan]         Direct selection
   [cyan]Enter[/cyan]       Select item
   [cyan]/[/cyan]           Search commands
   [cyan]?[/cyan]           This help
