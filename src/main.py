@@ -933,15 +933,19 @@ class MenuController:
     # ============ Main menu ============
 
     async def _background_sync(self) -> None:
-        """Background task that syncs messages periodically."""
-        sync_interval = 20  # 20 seconds
+        """Background task that syncs recent messages periodically.
+
+        Light sync: only 5 recent messages from 10 most active chats.
+        Real-time detection handles new messages — this catches gaps.
+        """
+        sync_interval = 300  # 5 minutes
         while self._running:
             try:
                 await asyncio.sleep(sync_interval)
                 if not self._running:
                     break
                 sync_id = await self.db.start_sync("background", None)
-                results = await self.handler.sync_all_chats(limit_per_chat=50, max_chats=30)
+                results = await self.handler.sync_all_chats(limit_per_chat=5, max_chats=10)
                 await self.db.complete_sync(
                     sync_id,
                     results.get("chats_synced", 0),
