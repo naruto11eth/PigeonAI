@@ -945,12 +945,15 @@ class MenuController:
                 if not self._running:
                     break
                 sync_id = await self.db.start_sync("background", None)
-                results = await self.handler.sync_all_chats(limit_per_chat=5, max_chats=10)
-                await self.db.complete_sync(
-                    sync_id,
-                    results.get("chats_synced", 0),
-                    results.get("total_messages", 0),
-                )
+                try:
+                    results = await self.handler.sync_all_chats(limit_per_chat=5, max_chats=10)
+                    await self.db.complete_sync(
+                        sync_id,
+                        results.get("chats_synced", 0),
+                        results.get("total_messages", 0),
+                    )
+                except Exception:
+                    await self.db.complete_sync(sync_id, 0, 0, status="failed")
             except asyncio.CancelledError:
                 break
             except Exception:
@@ -1290,6 +1293,12 @@ async def async_main(setup: bool = False, sync: bool = False, listen: bool = Fal
             on_reply=lambda msg, reply, conf: asyncio.create_task(
                 asyncio.to_thread(dashboard.log_reply, msg, reply, conf, conf >= settings.confidence_threshold)
             ),
+        )
+
+        # Register real-time message handlers (non-blocking)
+        telegram.register_message_handlers(
+            handler.handle_incoming_message,
+            outgoing_callback=handler.handle_outgoing_message,
         )
 
         # Handle CLI flags for non-interactive modes

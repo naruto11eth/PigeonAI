@@ -245,6 +245,52 @@ class TelegramAssistant:
             "reply_to_msg_id": msg.reply_to_msg_id if msg.reply_to else None,
         }
 
+    def register_message_handlers(self, callback, outgoing_callback=None):
+        """Register event handlers for messages without blocking.
+
+        Use this in menu mode so the handlers run alongside the menu loop.
+        """
+        from telethon import events
+
+        @self.client.on(events.NewMessage(incoming=True))
+        async def incoming_handler(event):
+            msg = event.message
+            if not msg.text:
+                return
+
+            chat = await event.get_chat()
+            chat_info = {
+                "id": chat.id,
+                "name": getattr(chat, "title", None)
+                or getattr(chat, "first_name", "Unknown"),
+                "is_user": isinstance(chat, User),
+                "is_group": isinstance(chat, Chat),
+                "is_channel": isinstance(chat, Channel),
+            }
+
+            message_dict = self._message_to_dict(msg)
+            await callback(message_dict, chat_info)
+
+        if outgoing_callback:
+            @self.client.on(events.NewMessage(outgoing=True))
+            async def outgoing_handler(event):
+                msg = event.message
+                if not msg.text:
+                    return
+
+                chat = await event.get_chat()
+                chat_info = {
+                    "id": chat.id,
+                    "name": getattr(chat, "title", None)
+                    or getattr(chat, "first_name", "Unknown"),
+                    "is_user": isinstance(chat, User),
+                    "is_group": isinstance(chat, Chat),
+                    "is_channel": isinstance(chat, Channel),
+                }
+
+                message_dict = self._message_to_dict(msg)
+                await outgoing_callback(message_dict, chat_info)
+
     async def listen_for_messages(self, callback, outgoing_callback=None):
         """Listen for new messages (incoming and optionally outgoing).
 
