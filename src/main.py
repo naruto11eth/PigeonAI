@@ -930,7 +930,7 @@ class MenuController:
 
     async def _background_sync(self) -> None:
         """Background task that syncs messages periodically."""
-        sync_interval = 1200  # 20 minutes
+        sync_interval = 20  # 20 seconds
         while self._running:
             try:
                 await asyncio.sleep(sync_interval)
